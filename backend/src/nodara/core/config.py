@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,9 +37,11 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_json: bool = True
 
-    # Target blockchain metadata (Base Mainnet first)
+    # Target blockchain metadata and RPC settings (Base Mainnet)
     default_network: str = Field(default="base-mainnet", min_length=1)
     default_chain_id: int = Field(default=8453, gt=0)
+    base_rpc_url: str = Field(default="https://mainnet.base.org", min_length=1)
+    rpc_timeout_seconds: float = Field(default=10.0, gt=0.0, le=120.0)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -64,6 +67,21 @@ class Settings(BaseSettings):
     def normalize_network(cls, value: str) -> str:
         """Normalize network identifier to lowercase."""
         return value.strip().lower()
+
+    @field_validator("base_rpc_url")
+    @classmethod
+    def validate_base_rpc_url(cls, value: str) -> str:
+        """Validate that BASE_RPC_URL is a well-formed HTTP(S) endpoint URL."""
+        cleaned = value.strip()
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+            raise ValueError("base_rpc_url must be a valid http:// or https:// URL")
+        return cleaned
+
+    @property
+    def base_rpc_host(self) -> str:
+        """Return only the hostname of BASE_RPC_URL without credentials, path, or query."""
+        return urlparse(self.base_rpc_url).hostname or "unknown"
 
     @property
     def is_production(self) -> bool:

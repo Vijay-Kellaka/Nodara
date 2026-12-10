@@ -70,6 +70,38 @@ class NotFoundError(NodaraError):
         )
 
 
+class BlockchainConnectionError(NodaraError):
+    """Raised when the configured blockchain RPC provider is unreachable or fails."""
+
+    def __init__(
+        self,
+        message: str = "Unable to communicate with the Base Mainnet RPC provider.",
+        *,
+        code: str = "BLOCKCHAIN_UNAVAILABLE",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class ChainMismatchError(NodaraError):
+    """Raised when the connected RPC endpoint reports an unexpected chain ID."""
+
+    def __init__(
+        self,
+        message: str = "Connected RPC endpoint reported an unexpected chain ID.",
+        *,
+        code: str = "CHAIN_ID_MISMATCH",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        )
+
+
 def _build_error_payload(
     *,
     code: str,

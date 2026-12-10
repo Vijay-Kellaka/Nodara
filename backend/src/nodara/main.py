@@ -8,6 +8,8 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 
 from nodara.api.v1.router import api_v1_router
+from nodara.blockchain.base import RPCProvider
+from nodara.blockchain.rpc import Web3RPCProvider
 from nodara.core.config import Settings, get_settings
 from nodara.core.exceptions import register_exception_handlers
 from nodara.core.logging import configure_logging, get_logger, request_id_ctx
@@ -29,8 +31,9 @@ def resolve_request_id(raw_request_id: str | None) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Manage application startup and shutdown lifecycle events."""
+    """Manage application startup and shutdown lifecycle events and RPC resources."""
     settings: Settings = app.state.settings
+    rpc_provider: RPCProvider = app.state.rpc_provider
     logger.info(
         "NODARA backend starting",
         extra={
@@ -39,18 +42,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "environment": settings.app_env,
             "network": settings.default_network,
             "chain_id": settings.default_chain_id,
+            "rpc_host": settings.base_rpc_host,
+            "rpc_provider": rpc_provider.provider_name,
         },
     )
-    yield
-    logger.info("NODARA backend shutting down")
+    try:
+        yield
+    finally:
+        await rpc_provider.close()
+        logger.info("NODARA backend shutting down")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    rpc_provider: RPCProvider | None = None,
+) -> FastAPI:
     """Create and configure the NODARA FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(
         log_level=resolved_settings.log_level,
         json_logs=resolved_settings.log_json,
+    )
+
+    resolved_provider = rpc_provider or Web3RPCProvider(
+        rpc_url=resolved_settings.base_rpc_url,
+        timeout_seconds=resolved_settings.rpc_timeout_seconds,
     )
 
     application = FastAPI(
@@ -64,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
+    application.state.rpc_provider = resolved_provider
 
     @application.middleware("http")
     async def request_context_middleware(
