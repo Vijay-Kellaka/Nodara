@@ -59,6 +59,22 @@ class BadRequestError(NodaraError):
         )
 
 
+class InvalidWalletAddressError(BadRequestError):
+    """Raised when a wallet address is not a valid 20-byte 0x-prefixed hex address."""
+
+    def __init__(
+        self,
+        message: str = (
+            "Invalid EVM wallet address. Expected a 0x-prefixed, "
+            "40-character hexadecimal address."
+        ),
+    ) -> None:
+        super().__init__(
+            message,
+            code="INVALID_WALLET_ADDRESS",
+        )
+
+
 class NotFoundError(NodaraError):
     """Raised when a requested resource does not exist."""
 

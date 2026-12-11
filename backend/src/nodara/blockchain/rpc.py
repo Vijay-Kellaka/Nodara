@@ -10,6 +10,7 @@ from web3 import AsyncHTTPProvider, AsyncWeb3
 from web3.exceptions import Web3Exception
 
 from nodara.blockchain.base import RPCProvider
+from nodara.blockchain.wallet import validate_evm_address
 from nodara.core.exceptions import BlockchainConnectionError
 from nodara.core.logging import get_logger
 
@@ -78,6 +79,27 @@ class Web3RPCProvider(RPCProvider):
                 "Received an invalid block number response from the RPC provider."
             )
         return raw_block
+
+    async def get_balance_wei(self, address: str) -> int:
+        """Fetch and validate the native ETH balance in wei for a wallet address."""
+        checksum_address = validate_evm_address(address)
+        raw_balance = await self._execute_rpc_call(
+            operation="eth_getBalance",
+            coro=self._w3.eth.get_balance(checksum_address),
+        )
+        if (
+            isinstance(raw_balance, bool)
+            or not isinstance(raw_balance, int)
+            or raw_balance < 0
+        ):
+            logger.warning(
+                "Invalid balance payload received from RPC provider",
+                extra={"provider": self.provider_name, "rpc_host": self._rpc_host},
+            )
+            raise BlockchainConnectionError(
+                "Received an invalid balance response from the RPC provider."
+            )
+        return raw_balance
 
     async def close(self) -> None:
         """Idempotently disconnect the underlying Web3 AsyncHTTPProvider."""

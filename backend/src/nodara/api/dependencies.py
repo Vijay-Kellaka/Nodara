@@ -8,6 +8,7 @@ from fastapi import Depends, Request
 from nodara.blockchain.base import RPCProvider
 from nodara.blockchain.rpc import Web3RPCProvider
 from nodara.blockchain.service import NetworkStatusService
+from nodara.blockchain.wallet import WalletService
 from nodara.core.config import Settings, get_settings
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -47,4 +48,18 @@ def get_network_status_service(
 NetworkStatusServiceDep = Annotated[
     NetworkStatusService,
     Depends(get_network_status_service),
+]
+
+
+def get_wallet_service(
+    settings: SettingsDep,
+    provider: RPCProviderDep,
+) -> WalletService:
+    """Provide the wallet overview service wired with settings and RPC provider."""
+    return WalletService(provider=provider, settings=settings)
+
+
+WalletServiceDep = Annotated[
+    WalletService,
+    Depends(get_wallet_service),
 ]

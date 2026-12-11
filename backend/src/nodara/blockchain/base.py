@@ -21,6 +21,10 @@ class RPCProvider(ABC):
     async def get_latest_block_number(self) -> int:
         """Retrieve the latest block height from the connected RPC node."""
 
+    @abstractmethod
+    async def get_balance_wei(self, address: str) -> int:
+        """Retrieve the native asset balance in wei for an EVM wallet address."""
+
     async def close(self) -> None:
         """Release any underlying HTTP sessions or network resources."""
         return None

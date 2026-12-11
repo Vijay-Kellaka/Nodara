@@ -21,10 +21,12 @@ class FakeRPCProvider(RPCProvider):
         *,
         chain_id: int = 8453,
         latest_block: int = 24_890_123,
+        balance_wei: int = 0,
         error: Exception | None = None,
     ) -> None:
         self._chain_id = chain_id
         self._latest_block = latest_block
+        self._balance_wei = balance_wei
         self._error = error
         self.close_calls = 0
 
@@ -41,6 +43,11 @@ class FakeRPCProvider(RPCProvider):
         if self._error is not None:
             raise self._error
         return self._latest_block
+
+    async def get_balance_wei(self, address: str) -> int:
+        if self._error is not None:
+            raise self._error
+        return self._balance_wei
 
     async def close(self) -> None:
         self.close_calls += 1

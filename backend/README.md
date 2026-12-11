@@ -78,17 +78,26 @@ curl -s http://127.0.0.1:8000/api/v1/health | python3 -m json.tool
 curl -s http://127.0.0.1:8000/api/v1/network/status | python3 -m json.tool
 ```
 
+### Wallet Overview (`GET /api/v1/wallets/{address}/overview`)
+
+Retrieves EIP-55 checksummed address metadata and native ETH balance on Base Mainnet (Chain ID `8453`):
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/wallets/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/overview | python3 -m json.tool
+```
+
 Expected response (`200 OK`):
 
 ```json
 {
-    "status": "connected",
+    "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
     "network": "base-mainnet",
     "chain_id": 8453,
-    "expected_chain_id": 8453,
-    "chain_id_valid": true,
+    "native_symbol": "ETH",
+    "native_balance_eth": "1.25",
+    "native_balance_wei": "1250000000000000000",
     "latest_block": 24890123,
     "provider": "web3-json-rpc",
-    "timestamp": "2026-12-10T16:30:00Z"
+    "timestamp": "2026-12-10T17:15:00Z"
 }
 ```
