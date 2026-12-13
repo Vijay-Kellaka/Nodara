@@ -104,8 +104,7 @@ def test_wallet_overview_preserves_every_digit_for_uint256_max_balance(
     body = response.json()
     assert body["native_balance_wei"] == str(MAX_UINT256)
     assert body["native_balance_eth"] == (
-        "115792089237316195423570985008687907853269984665640564039457"
-        ".584007913129639935"
+        "115792089237316195423570985008687907853269984665640564039457.584007913129639935"
     )
     assert "e" not in body["native_balance_eth"].lower()
 

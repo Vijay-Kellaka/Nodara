@@ -43,6 +43,17 @@ class Settings(BaseSettings):
     base_rpc_url: str = Field(default="https://mainnet.base.org", min_length=1)
     rpc_timeout_seconds: float = Field(default=10.0, gt=0.0, le=120.0)
 
+    # Indexed transfer provider settings (Alchemy)
+    alchemy_api_key: str | None = Field(default=None, repr=False)
+    alchemy_base_url: str = Field(
+        default="https://base-mainnet.g.alchemy.com/v2",
+        min_length=1,
+    )
+    alchemy_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+
+    # Stateless HMAC-SHA256 cursor signing secret
+    transfer_cursor_secret: str | None = Field(default=None, repr=False)
+
     @field_validator("api_v1_prefix")
     @classmethod
     def validate_api_prefix(cls, value: str) -> str:
@@ -78,10 +89,61 @@ class Settings(BaseSettings):
             raise ValueError("base_rpc_url must be a valid http:// or https:// URL")
         return cleaned
 
+    @field_validator("alchemy_base_url")
+    @classmethod
+    def validate_alchemy_base_url(cls, value: str) -> str:
+        """Validate that ALCHEMY_BASE_URL is a well-formed HTTP(S) URL without trailing slash."""
+        cleaned = value.strip().rstrip("/")
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+            raise ValueError("alchemy_base_url must be a valid http:// or https:// URL")
+        return cleaned
+
+    @field_validator("alchemy_api_key", mode="before")
+    @classmethod
+    def normalize_alchemy_api_key(cls, value: str | None) -> str | None:
+        """Normalize blank ALCHEMY_API_KEY values to None and reject embedded whitespace."""
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("alchemy_api_key must be a string")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if any(ch.isspace() for ch in cleaned):
+            raise ValueError("alchemy_api_key must not contain whitespace")
+        return cleaned
+
+    @field_validator("transfer_cursor_secret", mode="before")
+    @classmethod
+    def normalize_transfer_cursor_secret(cls, value: str | None) -> str | None:
+        """Normalize blank TRANSFER_CURSOR_SECRET values to None."""
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("transfer_cursor_secret must be a string")
+        cleaned = value.strip()
+        return cleaned or None
+
     @property
     def base_rpc_host(self) -> str:
         """Return only the hostname of BASE_RPC_URL without credentials, path, or query."""
         return urlparse(self.base_rpc_url).hostname or "unknown"
+
+    @property
+    def alchemy_host(self) -> str:
+        """Return only the hostname of ALCHEMY_BASE_URL without credentials, path, or query."""
+        return urlparse(self.alchemy_base_url).hostname or "unknown"
+
+    @property
+    def has_alchemy_api_key(self) -> bool:
+        """Return True when ALCHEMY_API_KEY is configured."""
+        return bool(self.alchemy_api_key)
+
+    @property
+    def has_transfer_cursor_secret(self) -> bool:
+        """Return True when TRANSFER_CURSOR_SECRET is configured."""
+        return bool(self.transfer_cursor_secret)
 
     @property
     def is_production(self) -> bool:

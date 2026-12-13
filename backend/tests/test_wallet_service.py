@@ -186,8 +186,7 @@ def test_wei_to_eth_and_formatting_exact_for_full_uint256_range() -> None:
     # Full 78-digit uint256 maximum: 2**256 - 1
     max_eth = wei_to_eth(MAX_UINT256)
     expected_max_eth = (
-        "115792089237316195423570985008687907853269984665640564039457"
-        ".584007913129639935"
+        "115792089237316195423570985008687907853269984665640564039457.584007913129639935"
     )
     assert format_eth_decimal(max_eth) == expected_max_eth
 

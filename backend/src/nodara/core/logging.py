@@ -2,10 +2,13 @@
 
 import json
 import logging
+import re
 import sys
+from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 
@@ -21,6 +24,17 @@ _SENSITIVE_KEY_FRAGMENTS = (
     "authorization",
     "private_key",
     "credential",
+    "cursor",
+)
+
+_URL_SECRET_PATTERNS = (
+    re.compile(r"""(https?://)([^/@\s"']+@)"""),
+    re.compile(r"""(/v2/)([^/?#\s"']+)"""),
+    re.compile(
+        r"""([?&](?:api[_-]?key|apikey|token|secret|access_token)=)([^&#\s"']+)""",
+        re.IGNORECASE,
+    ),
+    re.compile(r"""\bv1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b"""),
 )
 
 _STANDARD_LOG_ATTRS = frozenset(
@@ -52,6 +66,31 @@ _STANDARD_LOG_ATTRS = frozenset(
 )
 
 
+def redact_secrets(text: str, secrets: Iterable[str] = ()) -> str:
+    """Scrub known secrets, URL-encoded variants, cursors, and RPC credentials from text."""
+    sanitized = text
+    for secret in secrets:
+        if not secret:
+            continue
+        variants = {
+            secret,
+            quote(secret, safe=""),
+            quote_plus(secret),
+        }
+        for variant in sorted(variants, key=len, reverse=True):
+            if variant:
+                sanitized = sanitized.replace(variant, _REDACTED_VALUE)
+
+    for idx, pattern in enumerate(_URL_SECRET_PATTERNS):
+        if idx == 0:
+            sanitized = pattern.sub(rf"\1{_REDACTED_VALUE}@", sanitized)
+        elif idx == 3:
+            sanitized = pattern.sub(_REDACTED_VALUE, sanitized)
+        else:
+            sanitized = pattern.sub(rf"\1{_REDACTED_VALUE}", sanitized)
+    return sanitized
+
+
 def _is_sensitive_key(key: str) -> bool:
     """Return True if a structured log field name indicates sensitive material."""
     normalized = key.lower()
@@ -59,9 +98,11 @@ def _is_sensitive_key(key: str) -> bool:
 
 
 def _sanitize_value(key: str, value: Any) -> Any:
-    """Recursively redact values associated with sensitive field names."""
+    """Recursively redact values associated with sensitive field names or secret URLs."""
     if _is_sensitive_key(key):
         return _REDACTED_VALUE
+    if isinstance(value, str):
+        return redact_secrets(value)
     if isinstance(value, dict):
         return {str(k): _sanitize_value(str(k), v) for k, v in value.items()}
     if isinstance(value, list | tuple):
@@ -77,7 +118,7 @@ class JsonLogFormatter(logging.Formatter):
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_secrets(record.getMessage()),
         }
 
         request_id = request_id_ctx.get()
@@ -89,7 +130,7 @@ class JsonLogFormatter(logging.Formatter):
                 payload[key] = _sanitize_value(key, value)
 
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = redact_secrets(self.formatException(record.exc_info))
 
         return json.dumps(payload, default=str)
 
@@ -100,12 +141,11 @@ class PlainLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         timestamp = datetime.fromtimestamp(record.created, tz=UTC).isoformat()
         request_id = request_id_ctx.get() or "-"
-        base = (
-            f"{timestamp} | {record.levelname:<8} | "
-            f"req={request_id} | {record.name} | {record.getMessage()}"
-        )
+        msg = redact_secrets(record.getMessage())
+        base = f"{timestamp} | {record.levelname:<8} | req={request_id} | {record.name} | {msg}"
         if record.exc_info:
-            return f"{base}\n{self.formatException(record.exc_info)}"
+            exc_text = redact_secrets(self.formatException(record.exc_info))
+            return f"{base}\n{exc_text}"
         return base
 
 
