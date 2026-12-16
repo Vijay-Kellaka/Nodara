@@ -1,32 +1,28 @@
-# NODARA — Batch 2.3 Changes & Integration Guide
+# NODARA — Batch 2.4 Changes & Integration Guide
 
 ## Summary
 
-Batch 2.3 implements Base Mainnet Indexed Wallet Transfer History (`GET /api/v1/wallets/{address}/transfers`, plus hidden compatibility alias `GET /api/v1/wallets/{address}/transactions`), adding an asynchronous `AlchemyTransferProvider` built on `alchemy_getAssetTransfers`, exact `Decimal` normalization across `external`, `internal`, `erc20`, `erc721`, and `erc1155` transfers, wallet-relative direction classification (`incoming`, `outgoing`, `self`), dual-stream deduplication with HMAC-SHA256 signed stateless pagination cursors, and unit/integration tests.
+Batch 2.4 implements **Deterministic Wallet Activity Intelligence** (`GET /api/v1/wallets/{address}/activity-summary`) on top of Batches 1–2.3, adding bounded paginated transfer retrieval via `WalletTransferService`, exact `Decimal` per-asset volume breakdowns (`AssetVolumeSummary`) keyed by canonical contract address/asset identity, separated ERC-721/ERC-1155 collection counts (`NftActivitySummary`), UTC timeline/daily activity aggregation (`TimelineSummary`), and explicit completeness/truncation coverage metadata (`AnalysisCoverage`).
 
 ---
 
 ## Added Files (Relative to `backend/`)
 
-- `src/nodara/blockchain/alchemy.py`: `AlchemyTransferProvider` implementing `IndexedTransferProvider` over Alchemy JSON-RPC (`alchemy_getAssetTransfers`) with strict JSON-RPC `2.0` and request/response `id` envelope validation, HTTPX `AsyncClient`, `Decimal` JSON float parsing, rate-limit/timeout mapping, and secret-safe logging/representation.
-- `src/nodara/blockchain/transfers.py`: Transfer normalization (`normalize_raw_transfer`), direction classification (`classify_transfer_direction`), HMAC-SHA256 signed cursor codec (`TransferCursorCodec` persisting stream cursors, frontier block bounds, carry-over items, and seen IDs), and `WalletTransferService`.
-- `src/nodara/schemas/transfers.py`: Pydantic v2 schemas (`TransferCategory`, `TransferDirectionFilter`, `TransferDirection`, `SortOrder`, `AssetTransferQuery`, `RawAssetTransferPage`, `Erc1155TokenTransfer`, `TransferMetadata`, `NormalizedTransfer`, `WalletTransfersResponse`).
-- `tests/test_alchemy_client.py`: Unit tests for `AlchemyTransferProvider` RPC payload construction, validation, error/timeout/429 handling, secret redaction, and HTTPX client lifecycle ownership.
-- `tests/test_transfer_service.py`: Unit tests for direction classification, exact `Decimal` ERC-20/721/1155 normalization, HMAC cursor tampering/binding checks, and combined incoming/outgoing stream pagination.
-- `tests/test_wallet_transactions_api.py`: API integration, validation, error envelope, and independent RPC/indexed provider shutdown lifecycle tests.
+- `src/nodara/intelligence/__init__.py`: Package exports for `WalletActivityService` and `compute_wallet_activity`.
+- `src/nodara/intelligence/activity.py`: Pure deterministic analytics engine (`compute_wallet_activity`) computing direction totals, category breakdowns, contract-isolated `Decimal` fungible/native flows, NFT collection counts, and UTC daily activity buckets.
+- `src/nodara/intelligence/service.py`: `WalletActivityService` orchestrating bounded cursor pagination through `WalletTransferService` with configurable `max_transfers` enforcement and coverage reporting.
+- `src/nodara/schemas/intelligence.py`: Pydantic v2 schemas (`ActivityTotals`, `CategoryActivitySummary`, `AssetVolumeSummary`, `NftActivitySummary`, `DailyActivityBucket`, `TimelineSummary`, `AnalysisCoverage`, `WalletActivitySummaryResponse`) with exact non-scientific `Decimal` serialization.
+- `tests/test_wallet_activity.py`: Unit tests for empty datasets, exact `Decimal` arithmetic, contract-address isolation for same-symbol ERC-20 tokens, missing contract address isolation, NFT separation, and UTC timestamp normalization/deduplication.
+- `tests/test_wallet_activity_service.py`: Async unit tests for single-page and multi-page traversal, filter propagation, `max_transfers` truncation metadata, broken cursor detection, and provider error propagation.
+- `tests/test_wallet_activity_api.py`: API integration tests for `GET /api/v1/wallets/{address}/activity-summary`, coverage reporting, validation/error envelopes, and Batch 2.3 backwards compatibility.
 
 ## Modified Files (Relative to `backend/`)
 
-- `CHANGES.md`: Documented Batch 2.3 changes, added/modified files, and integration instructions.
-- `README.md`: Documented Batch 2.3 environment variables (`ALCHEMY_API_KEY`, `ALCHEMY_BASE_URL`, `ALCHEMY_TIMEOUT_SECONDS`, `TRANSFER_CURSOR_SECRET`) and `GET /api/v1/wallets/{address}/transfers`.
-- `src/nodara/core/config.py`: Added `alchemy_api_key`, `alchemy_base_url`, `alchemy_timeout_seconds`, and `transfer_cursor_secret` settings with safe host/presence properties.
-- `src/nodara/core/exceptions.py`: Added `InvalidTransferFilterError` (`400`), `InvalidCursorError` (`400`), `CursorQueryMismatchError` (`400`), `IndexedTransferProviderError` (`503`), `TransferOrderingResolutionError` (`503`), and `UpstreamRateLimitError` (`429`).
-- `src/nodara/core/logging.py`: Added `cursor` and URL `/v2/<key>` / query-param redaction patterns.
-- `src/nodara/blockchain/base.py`: Added `IndexedTransferProvider` abstract base class alongside `RPCProvider`.
-- `src/nodara/blockchain/__init__.py`: Exported `AlchemyTransferProvider`, `IndexedTransferProvider`, `TransferCursorCodec`, `WalletTransferService`, `classify_transfer_direction`, and `normalize_raw_transfer`.
-- `src/nodara/api/dependencies.py`: Added `get_indexed_transfer_provider` (`IndexedTransferProviderDep`) and `get_wallet_transfer_service` (`WalletTransferServiceDep`).
-- `src/nodara/api/v1/wallets.py`: Added `GET /api/v1/wallets/{address}/transfers` (and hidden alias `GET /api/v1/wallets/{address}/transactions`).
-- `src/nodara/main.py`: Wired `indexed_provider` into `create_app` and `lifespan` with independent shutdown cleanup.
+- `CHANGES.md`: Documented Batch 2.4 additions, modifications, and verification steps.
+- `README.md`: Documented `DEFAULT_ACTIVITY_ANALYSIS_MAX_TRANSFERS`, `MAX_ACTIVITY_ANALYSIS_TRANSFERS`, and `GET /api/v1/wallets/{address}/activity-summary`.
+- `src/nodara/core/config.py`: Added `default_activity_analysis_max_transfers` (default `250`) and `max_activity_analysis_transfers` (default `1000`) with bounds validation.
+- `src/nodara/api/dependencies.py`: Added `get_wallet_activity_service` (`WalletActivityServiceDep`).
+- `src/nodara/api/v1/wallets.py`: Added `GET /api/v1/wallets/{address}/activity-summary` while preserving `GET /api/v1/wallets/{address}/overview`, `GET /api/v1/wallets/{address}/transfers`, and `GET /api/v1/wallets/{address}/transactions`.
 
 ## Removed Files
 
@@ -34,20 +30,20 @@ Batch 2.3 implements Base Mainnet Indexed Wallet Transfer History (`GET /api/v1/
 
 ---
 
-## Integration Instructions
+## Integration & Verification Instructions
 
-1. Extract this ZIP archive into your `nodara/` workspace so `backend/` aligns with your existing directory layout:
+1. Extract `NODARA_Batch_2.4_FINAL.zip` into your `nodara/` workspace so `backend/` aligns with your repository layout:
    ```bash
-   unzip -o /path/to/NODARA_Batch_2.3_Implementation.zip -d .
+   unzip -o /path/to/NODARA_Batch_2.4_FINAL.zip -d .
    ```
-2. Configure `ALCHEMY_API_KEY` and `TRANSFER_CURSOR_SECRET` in `backend/.env`.
-3. Activate the shared virtual environment in the NODARA project root (`../.venv`):
+2. Activate the shared virtual environment in the NODARA project root (`../.venv`):
    ```bash
    cd backend
    source ../.venv/bin/activate
    ```
-4. Run Ruff and Pytest from `backend/` to verify linting and the full test suite:
+3. Run Ruff and Pytest from `backend/`:
    ```bash
    python -m ruff check .
+   python -m ruff format --check .
    python -m pytest
    ```
