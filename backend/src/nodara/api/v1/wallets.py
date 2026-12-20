@@ -1,4 +1,4 @@
-"""Wallet overview, indexed asset transfers, and deterministic activity summary endpoints."""
+"""Wallet overview, transfers, activity summary, and indicators-only risk endpoints."""
 
 from typing import Annotated
 
@@ -6,11 +6,13 @@ from fastapi import APIRouter, Query, status
 
 from nodara.api.dependencies import (
     WalletActivityServiceDep,
+    WalletRiskServiceDep,
     WalletServiceDep,
     WalletTransferServiceDep,
 )
 from nodara.core.exceptions import InvalidTransferFilterError
 from nodara.schemas.intelligence import WalletActivitySummaryResponse
+from nodara.schemas.risk import WalletRiskAssessmentResponse
 from nodara.schemas.transfers import (
     SortOrder,
     TransferCategory,
@@ -189,6 +191,70 @@ async def get_wallet_activity_summary(
     """Return deterministic wallet activity intelligence with explicit coverage reporting."""
     resolved_categories = _resolve_requested_categories(category, categories)
     return await service.get_wallet_activity_summary(
+        address=address,
+        direction=direction,
+        categories=resolved_categories,
+        from_block=from_block,
+        to_block=to_block,
+        order=order,
+        max_transfers=max_transfers,
+        exclude_zero_value=exclude_zero_value,
+    )
+
+
+@router.get(
+    "/{address}/risk-assessment",
+    response_model=WalletRiskAssessmentResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Base Mainnet indicators-only wallet risk assessment",
+    description=(
+        "Evaluate 7 approved deterministic, evidence-backed risk indicators "
+        "(ruleset m4-indicators-1.0.0) over bounded wallet transfers on Base Mainnet. "
+        "Indicators-only mode returns no composite score, risk level, or severity labels."
+    ),
+)
+async def get_wallet_risk_assessment(
+    address: str,
+    service: WalletRiskServiceDep,
+    direction: Annotated[
+        TransferDirectionFilter,
+        Query(description="Filter by wallet-relative direction: incoming, outgoing, or both."),
+    ] = TransferDirectionFilter.BOTH,
+    category: Annotated[
+        list[TransferCategory] | None,
+        Query(description="Repeatable asset transfer category filter."),
+    ] = None,
+    categories: Annotated[
+        str | None,
+        Query(description="Comma-separated asset transfer categories."),
+    ] = None,
+    from_block: Annotated[
+        str | None,
+        Query(description="Inclusive lower block bound (integer, 0x-hex, or tag; default 0x0)."),
+    ] = None,
+    to_block: Annotated[
+        str | None,
+        Query(description="Inclusive upper block bound (integer, 0x-hex, or tag; default latest)."),
+    ] = None,
+    order: Annotated[
+        SortOrder,
+        Query(description="Traversal order for bounded analysis: asc or desc."),
+    ] = SortOrder.DESC,
+    max_transfers: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            description="Maximum number of transfers to analyze in this bounded request.",
+        ),
+    ] = None,
+    exclude_zero_value: Annotated[
+        bool,
+        Query(description="Exclude zero-value fungible/native transfers."),
+    ] = True,
+) -> WalletRiskAssessmentResponse:
+    """Return indicators-only risk assessment with verifiable transfer evidence."""
+    resolved_categories = _resolve_requested_categories(category, categories)
+    return await service.get_wallet_risk_assessment(
         address=address,
         direction=direction,
         categories=resolved_categories,

@@ -111,7 +111,7 @@ class WalletActivityComputation:
     unidentified_erc20_transfers: int = 0
 
 
-def _resolve_fungible_asset_identity(
+def resolve_fungible_asset_identity(
     transfer: NormalizedTransfer,
 ) -> tuple[
     str,
@@ -219,7 +219,7 @@ def compute_wallet_activity(
                     symbol,
                     token_addr,
                     token_decimals,
-                ) = _resolve_fungible_asset_identity(transfer)
+                ) = resolve_fungible_asset_identity(transfer)
                 if identity_status == "missing_contract_address":
                     unidentified_erc20_count += 1
 

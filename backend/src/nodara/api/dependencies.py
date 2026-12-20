@@ -12,6 +12,7 @@ from nodara.blockchain.service import NetworkStatusService
 from nodara.blockchain.transfers import WalletTransferService
 from nodara.blockchain.wallet import WalletService
 from nodara.core.config import Settings, get_settings
+from nodara.intelligence.risk_service import WalletRiskService
 from nodara.intelligence.service import WalletActivityService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -120,4 +121,18 @@ def get_wallet_activity_service(
 WalletActivityServiceDep = Annotated[
     WalletActivityService,
     Depends(get_wallet_activity_service),
+]
+
+
+def get_wallet_risk_service(
+    settings: SettingsDep,
+    transfer_service: WalletTransferServiceDep,
+) -> WalletRiskService:
+    """Provide the indicators-only wallet risk service wired with transfer service."""
+    return WalletRiskService(transfer_service=transfer_service, settings=settings)
+
+
+WalletRiskServiceDep = Annotated[
+    WalletRiskService,
+    Depends(get_wallet_risk_service),
 ]
