@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 
+from nodara.ai.base import AIProvider
+from nodara.ai.gemini import GeminiAIProvider
 from nodara.api.v1.router import api_v1_router
 from nodara.blockchain.alchemy import AlchemyTransferProvider
 from nodara.blockchain.base import IndexedTransferProvider, RPCProvider
@@ -16,6 +18,8 @@ from nodara.blockchain.rpc import Web3RPCProvider
 from nodara.core.config import Settings, get_settings
 from nodara.core.exceptions import register_exception_handlers
 from nodara.core.logging import configure_logging, get_logger, request_id_ctx
+from nodara.db.repository import InvestigationRepository
+from nodara.db.sqlite import SQLiteInvestigationRepository
 
 logger = get_logger(__name__)
 
@@ -56,6 +60,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     rpc_provider: RPCProvider = app.state.rpc_provider
     indexed_provider: IndexedTransferProvider = app.state.indexed_provider
+    ai_provider: AIProvider = app.state.ai_provider
+    investigation_repo: InvestigationRepository = app.state.investigation_repo
+    investigation_repo.initialize()
     logger.info(
         "NODARA backend starting",
         extra={
@@ -69,11 +76,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "indexed_host": settings.alchemy_host,
             "indexed_provider": indexed_provider.provider_name,
             "indexed_provider_configured": settings.has_alchemy_api_key,
+            "ai_host": settings.gemini_host,
+            "ai_provider": ai_provider.provider_name,
+            "ai_provider_configured": settings.has_gemini_api_key,
         },
     )
     try:
         yield
     finally:
+        try:
+            await ai_provider.close()
+        except Exception:
+            logger.exception("Error while closing AI provider during shutdown")
+        try:
+            investigation_repo.close()
+        except Exception:
+            logger.exception("Error while closing investigation repository during shutdown")
         try:
             await rpc_provider.close()
         except Exception:
@@ -89,6 +107,8 @@ def create_app(
     settings: Settings | None = None,
     rpc_provider: RPCProvider | None = None,
     indexed_provider: IndexedTransferProvider | None = None,
+    ai_provider: AIProvider | None = None,
+    investigation_repo: InvestigationRepository | None = None,
 ) -> FastAPI:
     """Create and configure the NODARA FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -126,9 +146,20 @@ def create_app(
             openapi_url=None if resolved_settings.is_production else "/openapi.json",
             lifespan=lifespan,
         )
+        resolved_ai_provider = ai_provider or GeminiAIProvider(
+            api_key=resolved_settings.gemini_api_key,
+            base_url=resolved_settings.gemini_base_url,
+            model=resolved_settings.gemini_model,
+            timeout_seconds=resolved_settings.gemini_timeout_seconds,
+        )
+        resolved_repo = investigation_repo or SQLiteInvestigationRepository(
+            resolved_settings.database_path
+        )
         application.state.settings = resolved_settings
         application.state.rpc_provider = resolved_provider
         application.state.indexed_provider = resolved_indexed_provider
+        application.state.ai_provider = resolved_ai_provider
+        application.state.investigation_repo = resolved_repo
 
         @application.middleware("http")
         async def request_context_middleware(

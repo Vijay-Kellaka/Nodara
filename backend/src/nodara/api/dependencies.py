@@ -5,6 +5,8 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from nodara.ai.base import AIProvider
+from nodara.ai.gemini import GeminiAIProvider
 from nodara.blockchain.alchemy import AlchemyTransferProvider
 from nodara.blockchain.base import IndexedTransferProvider, RPCProvider
 from nodara.blockchain.rpc import Web3RPCProvider
@@ -12,8 +14,11 @@ from nodara.blockchain.service import NetworkStatusService
 from nodara.blockchain.transfers import WalletTransferService
 from nodara.blockchain.wallet import WalletService
 from nodara.core.config import Settings, get_settings
+from nodara.db.repository import InvestigationRepository
+from nodara.db.sqlite import SQLiteInvestigationRepository
 from nodara.intelligence.risk_service import WalletRiskService
 from nodara.intelligence.service import WalletActivityService
+from nodara.investigations.service import InvestigationService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -135,4 +140,74 @@ def get_wallet_risk_service(
 WalletRiskServiceDep = Annotated[
     WalletRiskService,
     Depends(get_wallet_risk_service),
+]
+
+
+def get_investigation_repository(
+    request: Request,
+    settings: SettingsDep,
+) -> InvestigationRepository:
+    """Return the app-scoped InvestigationRepository or initialize a fallback SQLite store."""
+    repo = getattr(request.app.state, "investigation_repo", None)
+    if isinstance(repo, InvestigationRepository):
+        return repo
+    fallback = SQLiteInvestigationRepository(settings.database_path)
+    fallback.initialize()
+    request.app.state.investigation_repo = fallback
+    return fallback
+
+
+InvestigationRepositoryDep = Annotated[
+    InvestigationRepository,
+    Depends(get_investigation_repository),
+]
+
+
+async def get_ai_provider(
+    request: Request,
+    settings: SettingsDep,
+) -> AsyncIterator[AIProvider]:
+    """Yield the app-scoped AIProvider or manage a fallback Gemini provider cleanly."""
+    provider = getattr(request.app.state, "ai_provider", None)
+    if isinstance(provider, AIProvider):
+        yield provider
+        return
+
+    fallback = GeminiAIProvider(
+        api_key=settings.gemini_api_key,
+        base_url=settings.gemini_base_url,
+        model=settings.gemini_model,
+        timeout_seconds=settings.gemini_timeout_seconds,
+    )
+    try:
+        yield fallback
+    finally:
+        await fallback.close()
+
+
+AIProviderDep = Annotated[AIProvider, Depends(get_ai_provider)]
+
+
+def get_investigation_service(
+    settings: SettingsDep,
+    repository: InvestigationRepositoryDep,
+    wallet_service: WalletServiceDep,
+    activity_service: WalletActivityServiceDep,
+    risk_service: WalletRiskServiceDep,
+    ai_provider: AIProviderDep,
+) -> InvestigationService:
+    """Provide the persistent investigation and evidence-grounded AI service."""
+    return InvestigationService(
+        repository=repository,
+        wallet_service=wallet_service,
+        activity_service=activity_service,
+        risk_service=risk_service,
+        ai_provider=ai_provider,
+        settings=settings,
+    )
+
+
+InvestigationServiceDep = Annotated[
+    InvestigationService,
+    Depends(get_investigation_service),
 ]

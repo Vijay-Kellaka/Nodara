@@ -210,6 +210,64 @@ class ChainMismatchError(NodaraError):
         )
 
 
+class AIProviderUnavailableError(NodaraError):
+    """Raised when the configured AI provider is unconfigured, unreachable, or fails."""
+
+    def __init__(
+        self,
+        message: str = "AI investigation provider is currently unavailable.",
+        *,
+        code: str = "AI_PROVIDER_UNAVAILABLE",
+        status_code: int = status.HTTP_503_SERVICE_UNAVAILABLE,
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status_code,
+        )
+
+
+class AIRateLimitError(AIProviderUnavailableError):
+    """Raised when the upstream AI provider rate-limits requests."""
+
+    def __init__(
+        self,
+        message: str = "AI provider rate limit exceeded. Please retry later.",
+    ) -> None:
+        super().__init__(
+            message,
+            code="AI_RATE_LIMITED",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+
+class AIRequestLimitExceededError(NodaraError):
+    """Raised when an investigation exceeds its configured AI request budget."""
+
+    def __init__(
+        self,
+        message: str = "AI request limit reached for this investigation.",
+    ) -> None:
+        super().__init__(
+            message,
+            code="AI_REQUEST_LIMIT_EXCEEDED",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+
+class AIToolLimitExceededError(BadRequestError):
+    """Raised when an AI request exceeds its allowed read-only tool call limit."""
+
+    def __init__(
+        self,
+        message: str = "Read-only AI tool call limit exceeded for this request.",
+    ) -> None:
+        super().__init__(
+            message,
+            code="AI_TOOL_LIMIT_EXCEEDED",
+        )
+
+
 def _build_error_payload(
     *,
     code: str,
