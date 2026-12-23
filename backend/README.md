@@ -44,6 +44,16 @@ Configure Base Mainnet RPC and indexed transfer settings in `backend/.env` (see 
 - `TRANSFER_CURSOR_SECRET=` (required when issuing or verifying HMAC-SHA256 signed pagination cursors)
 - `DEFAULT_ACTIVITY_ANALYSIS_MAX_TRANSFERS=250` (default bounded transfer cap for wallet activity summaries)
 - `MAX_ACTIVITY_ANALYSIS_TRANSFERS=1000` (hard upper bound for `max_transfers` on wallet activity summaries)
+- `DATABASE_PATH=./data/nodara.db` (local SQLite persistence path for investigations, findings, summaries, and Q&A; use `:memory:` for ephemeral testing)
+- `GEMINI_API_KEY=` (optional backend-only Gemini API credential; required only for `/investigations/{id}/summary` and `/investigations/{id}/ask`)
+- `GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta`
+- `GEMINI_MODEL=gemini-2.0-flash`
+- `GEMINI_TIMEOUT_SECONDS=20.0`
+- `GEMINI_MAX_OUTPUT_TOKENS=1024`
+- `AI_MAX_REQUESTS_PER_INVESTIGATION=10` (per-investigation budget across summaries and Q&A)
+- `AI_MAX_TOOL_CALLS_PER_REQUEST=4` (read-only tool call cap per AI request)
+- `AI_MAX_QUESTION_LENGTH=1000`
+- `AI_MAX_PROMPT_CHARS=24000`
 
 ## Running the Development Server
 
@@ -155,3 +165,20 @@ Query parameters match `/activity-summary`:
 - `order`: `asc` or `desc` (default: `desc`)
 - `max_transfers`: positive integer up to `MAX_ACTIVITY_ANALYSIS_TRANSFERS` (default: `DEFAULT_ACTIVITY_ANALYSIS_MAX_TRANSFERS`)
 - `exclude_zero_value`: boolean (default: `true`)
+
+### Persistent Wallet Investigations & Evidence-Grounded AI (Milestone 5)
+
+Persists wallet investigations, deterministic Milestone 4 findings, AI summaries, and Q&A entries in SQLite (`DATABASE_PATH`) behind the modular `InvestigationRepository` interface, with cost-controlled Gemini AI access via `AIProvider`:
+
+- `POST /api/v1/investigations` — create and run a persistent wallet investigation (collects overview, activity summary, and risk assessment snapshots + findings)
+- `GET /api/v1/investigations` — list investigation history (`wallet_address`, `status`, `limit`, `offset`)
+- `GET /api/v1/investigations/{investigation_id}` — retrieve full investigation detail, snapshots, findings, and latest summary
+- `GET /api/v1/investigations/{investigation_id}/findings` — retrieve persisted deterministic findings
+- `POST /api/v1/investigations/{investigation_id}/summary` — generate and persist a citation-checked AI summary
+- `POST /api/v1/investigations/{investigation_id}/ask` — ask a natural-language question strictly grounded in investigation evidence
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/investigations \
+  -H "Content-Type: application/json" \
+  -d '{"wallet_address":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045","title":"Initial review"}' | python3 -m json.tool
+```
