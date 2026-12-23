@@ -139,3 +139,19 @@ Query parameters:
 - `order`: `asc` or `desc` (default: `desc`)
 - `max_transfers`: positive integer up to `MAX_ACTIVITY_ANALYSIS_TRANSFERS` (default: `DEFAULT_ACTIVITY_ANALYSIS_MAX_TRANSFERS`)
 - `exclude_zero_value`: boolean (default: `true`)
+
+### Indicators-Only Wallet Risk Assessment (`GET /api/v1/wallets/{address}/risk-assessment`)
+
+Evaluates the 7 approved Milestone 4 deterministic, evidence-backed risk indicators (ruleset `m4-indicators-1.0.0`) across bounded wallet transfers on Base Mainnet. Runs in `indicators_only` mode (`score`, `risk_level`, and `severity` are strictly `null`):
+
+```bash
+curl -s "http://127.0.0.1:8000/api/v1/wallets/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/risk-assessment?direction=both&max_transfers=250" | python3 -m json.tool
+```
+
+Query parameters match `/activity-summary`:
+- `direction`: `incoming`, `outgoing`, or `both` (default: `both`)
+- `category` / `categories`: repeatable `?category=erc20` or comma-separated `?categories=external,erc20` (default: all 5 categories)
+- `from_block` / `to_block`: inclusive block bounds (integer, `0x`-hex, or `latest`)
+- `order`: `asc` or `desc` (default: `desc`)
+- `max_transfers`: positive integer up to `MAX_ACTIVITY_ANALYSIS_TRANSFERS` (default: `DEFAULT_ACTIVITY_ANALYSIS_MAX_TRANSFERS`)
+- `exclude_zero_value`: boolean (default: `true`)
