@@ -1,10 +1,10 @@
 """Centralized application configuration and startup validation."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from nodara import __version__
@@ -53,6 +53,10 @@ class Settings(BaseSettings):
 
     # Stateless HMAC-SHA256 cursor signing secret
     transfer_cursor_secret: str | None = Field(default=None, repr=False)
+
+    # Bounded transaction intelligence analysis limits
+    default_activity_analysis_max_transfers: int = Field(default=250, ge=1, le=5000)
+    max_activity_analysis_transfers: int = Field(default=1000, ge=1, le=5000)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -124,6 +128,16 @@ class Settings(BaseSettings):
             raise ValueError("transfer_cursor_secret must be a string")
         cleaned = value.strip()
         return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_activity_analysis_bounds(self) -> Self:
+        """Ensure default activity analysis limit does not exceed the hard maximum."""
+        if self.default_activity_analysis_max_transfers > self.max_activity_analysis_transfers:
+            raise ValueError(
+                "default_activity_analysis_max_transfers must be less than or equal to "
+                "max_activity_analysis_transfers"
+            )
+        return self
 
     @property
     def base_rpc_host(self) -> str:

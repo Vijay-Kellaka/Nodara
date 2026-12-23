@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import MAX_PREC, Decimal, InvalidOperation, localcontext
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -48,14 +48,19 @@ _NAMED_BLOCK_TAGS = frozenset({"latest", "earliest", "pending"})
 _CURSOR_VERSION = "v1"
 _DOMAIN_SEPARATOR = b"NODARA:transfer-cursor:v1:"
 MAX_CURSOR_LENGTH = 32_768
-_MAX_CARRY_OVER_ITEMS = 100
-_MAX_BOUNDARY_IDS = 100
+_MAX_CARRY_OVER_ITEMS = 24
+_MAX_BOUNDARY_IDS = 50
+_MAX_UNIQUE_ID_LENGTH = 256
+_MAX_ERC1155_METADATA_ITEMS = 32
 _MAX_PAGE_KEY_LENGTH = 2048
+_MAX_BIDIRECTIONAL_STREAM_BATCH = 12
 _MAX_STREAM_FETCH_ROUNDS = 25
 _MAX_UINT256 = (1 << 256) - 1
 _MAX_BLOCK_NUMBER = (1 << 64) - 1
 _MAX_TOKEN_DECIMALS = 78
 _MAX_ASSET_SYMBOL_LENGTH = 64
+
+_BoundaryIdStr = Annotated[str, Field(min_length=1, max_length=_MAX_UNIQUE_ID_LENGTH)]
 
 _CATEGORY_CANONICAL_ORDER: dict[TransferCategory, int] = {
     category: idx for idx, category in enumerate(DEFAULT_TRANSFER_CATEGORIES)
@@ -391,6 +396,10 @@ def normalize_raw_transfer(
     if raw_erc1155 is not None:
         if not isinstance(raw_erc1155, list):
             raise IndexedTransferProviderError("Malformed erc1155Metadata in transfer record.")
+        if len(raw_erc1155) > _MAX_ERC1155_METADATA_ITEMS:
+            raise IndexedTransferProviderError(
+                "erc1155Metadata exceeds maximum supported entry count."
+            )
         parsed_entries: list[Erc1155TokenTransfer] = []
         for entry in raw_erc1155:
             if not isinstance(entry, dict):
@@ -424,7 +433,9 @@ def normalize_raw_transfer(
         raise IndexedTransferProviderError("Malformed uniqueId in transfer record.")
     if isinstance(raw_unique_id, str) and raw_unique_id.strip():
         cleaned_uid = raw_unique_id.strip()
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned_uid):
+        if len(cleaned_uid) > _MAX_UNIQUE_ID_LENGTH or any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in cleaned_uid
+        ):
             raise IndexedTransferProviderError("Invalid uniqueId in transfer record.")
         unique_id = cleaned_uid
     else:
@@ -443,6 +454,9 @@ def normalize_raw_transfer(
             f"{from_address.lower()}:{(to_address or 'none').lower()}:"
             f"{val_part}:{token_id or 'none'}:{erc1155_part}"
         )
+        if len(unique_id) > _MAX_UNIQUE_ID_LENGTH:
+            digest = hashlib.sha256(unique_id.encode("utf-8")).hexdigest()
+            unique_id = f"{tx_hash}:{category.value}:sha256:{digest}"
 
     return NormalizedTransfer(
         unique_id=unique_id,
@@ -471,7 +485,7 @@ class CursorPayload(BaseModel):
 
     v: Literal[1] = 1
     network: str = Field(..., min_length=1, max_length=64)
-    chain_id: int = Field(..., gt=0)
+    chain_id: int = Field(..., gt=0, le=_MAX_BLOCK_NUMBER)
     wallet: str = Field(..., min_length=42, max_length=42)
     direction: TransferDirectionFilter
     categories: list[TransferCategory] = Field(..., min_length=1, max_length=5)
@@ -486,7 +500,7 @@ class CursorPayload(BaseModel):
     out_exhausted: bool
     out_frontier_block: int | None = Field(default=None, ge=0, le=_MAX_BLOCK_NUMBER)
     last_emitted_block: int | None = Field(default=None, ge=0, le=_MAX_BLOCK_NUMBER)
-    boundary_ids: list[str] = Field(default_factory=list, max_length=_MAX_BOUNDARY_IDS)
+    boundary_ids: list[_BoundaryIdStr] = Field(default_factory=list, max_length=_MAX_BOUNDARY_IDS)
     carry_over: list[dict[str, Any]] = Field(default_factory=list, max_length=_MAX_CARRY_OVER_ITEMS)
 
     @field_validator("direction", mode="before")
@@ -564,6 +578,12 @@ def _validate_carry_over_record(
         raise InvalidCursorError(
             "Invalid carry-over transfer record in pagination cursor."
         ) from exc
+
+    if not item.unique_id or len(item.unique_id) > _MAX_UNIQUE_ID_LENGTH:
+        raise InvalidCursorError("Invalid unique_id length in cursor carry-over record.")
+
+    if item.erc1155_metadata is not None and len(item.erc1155_metadata) > _MAX_ERC1155_METADATA_ITEMS:
+        raise InvalidCursorError("Excessive erc1155_metadata entries in cursor carry-over record.")
 
     if not _TX_HASH_PATTERN.fullmatch(item.hash):
         raise InvalidCursorError("Invalid transaction hash in cursor carry-over record.")
@@ -918,7 +938,6 @@ def _should_keep_transfer(
         return False
     return True
 
-
 def _is_already_emitted_by_frontier(
     *,
     block_number: int,
@@ -927,15 +946,8 @@ def _is_already_emitted_by_frontier(
     boundary_ids: set[str],
     order: SortOrder,
 ) -> bool:
-    """Return True if a newly fetched transfer lies at or behind the already-emitted frontier."""
-    if unique_id in boundary_ids:
-        return True
-    if last_emitted_block is None:
-        return False
-    if order == SortOrder.DESC:
-        return block_number >= last_emitted_block
-    return block_number <= last_emitted_block
-
+    """Return True if the transfer has already been emitted in a previous page."""
+    return unique_id in boundary_ids
 
 def _is_stream_frontier_resolved(
     *,
@@ -1092,6 +1104,7 @@ class WalletTransferService:
             seen_in_request = set()
 
         fetch_rounds = 0
+        single_stream = include_incoming != include_outgoing
 
         while fetch_rounds < self._max_fetch_rounds:
             is_ready, in_resolved, out_resolved = _evaluate_pagination_readiness(
@@ -1102,13 +1115,17 @@ class WalletTransferService:
                 in_frontier_block=in_frontier_block,
                 out_exhausted=out_exhausted,
                 out_frontier_block=out_frontier_block,
-                single_stream=(include_incoming != include_outgoing),
+                single_stream=single_stream,
             )
             if is_ready:
                 break
 
             fetch_rounds += 1
-            upstream_batch_size = min(max(limit, 10), 100)
+            upstream_batch_size = (
+                limit
+                if single_stream
+                else min(max(limit, 10), _MAX_BIDIRECTIONAL_STREAM_BATCH)
+            )
             fetch_in = (not in_exhausted) and (len(buffer) < limit or not in_resolved)
             fetch_out = (not out_exhausted) and (len(buffer) < limit or not out_resolved)
 
@@ -1218,7 +1235,7 @@ class WalletTransferService:
             in_frontier_block=in_frontier_block,
             out_exhausted=out_exhausted,
             out_frontier_block=out_frontier_block,
-            single_stream=(include_incoming != include_outgoing),
+            single_stream=single_stream,
         )
         if not is_ready:
             logger.warning(
@@ -1249,7 +1266,7 @@ class WalletTransferService:
             next_boundary_ids: list[str] = []
             if next_last_block is not None:
                 prior_same_block = (
-                    [uid for uid in boundary_id_set]
+                    list(boundary_id_set)
                     if last_emitted_block == next_last_block
                     else []
                 )

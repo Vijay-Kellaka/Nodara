@@ -12,6 +12,7 @@ from nodara.blockchain.service import NetworkStatusService
 from nodara.blockchain.transfers import WalletTransferService
 from nodara.blockchain.wallet import WalletService
 from nodara.core.config import Settings, get_settings
+from nodara.intelligence.service import WalletActivityService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -105,4 +106,18 @@ def get_wallet_transfer_service(
 WalletTransferServiceDep = Annotated[
     WalletTransferService,
     Depends(get_wallet_transfer_service),
+]
+
+
+def get_wallet_activity_service(
+    settings: SettingsDep,
+    transfer_service: WalletTransferServiceDep,
+) -> WalletActivityService:
+    """Provide the wallet activity intelligence service wired with transfer service."""
+    return WalletActivityService(transfer_service=transfer_service, settings=settings)
+
+
+WalletActivityServiceDep = Annotated[
+    WalletActivityService,
+    Depends(get_wallet_activity_service),
 ]
