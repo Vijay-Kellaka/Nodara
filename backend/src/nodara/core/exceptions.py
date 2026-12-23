@@ -31,7 +31,7 @@ class NodaraError(Exception):
 
 
 class ConfigurationError(NodaraError):
-    """Raised when required application configuration is invalid."""
+    """Raised when required application configuration is missing or invalid."""
 
     def __init__(self, message: str) -> None:
         super().__init__(
@@ -65,13 +65,58 @@ class InvalidWalletAddressError(BadRequestError):
     def __init__(
         self,
         message: str = (
-            "Invalid EVM wallet address. Expected a 0x-prefixed, "
-            "40-character hexadecimal address."
+            "Invalid EVM wallet address. Expected a 0x-prefixed, 40-character hexadecimal address."
         ),
     ) -> None:
         super().__init__(
             message,
             code="INVALID_WALLET_ADDRESS",
+        )
+
+
+class InvalidTransferFilterError(BadRequestError):
+    """Raised when transfer query filter parameters are invalid."""
+
+    def __init__(
+        self,
+        message: str = "Invalid transfer query filter parameter.",
+        *,
+        details: list[ErrorDetail] | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            code="INVALID_TRANSFER_FILTER",
+            details=details,
+        )
+
+
+class InvalidCursorError(BadRequestError):
+    """Raised when a pagination cursor is malformed, expired, oversized, or tampered."""
+
+    def __init__(
+        self,
+        message: str = "Invalid or malformed pagination cursor.",
+        *,
+        code: str = "INVALID_CURSOR",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+        )
+
+
+class CursorQueryMismatchError(InvalidCursorError):
+    """Raised when a pagination cursor does not match the requested wallet or query filters."""
+
+    def __init__(
+        self,
+        message: str = (
+            "Pagination cursor does not match the requested wallet address or query filters."
+        ),
+    ) -> None:
+        super().__init__(
+            message,
+            code="CURSOR_QUERY_MISMATCH",
         )
 
 
@@ -98,6 +143,53 @@ class BlockchainConnectionError(NodaraError):
         super().__init__(
             message,
             code=code,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class IndexedTransferProviderError(NodaraError):
+    """Raised when the configured indexed transfer provider fails or returns invalid data."""
+
+    def __init__(
+        self,
+        message: str = "Unable to retrieve indexed transfer history from the upstream provider.",
+        *,
+        code: str = "INDEXED_PROVIDER_UNAVAILABLE",
+        status_code: int = status.HTTP_503_SERVICE_UNAVAILABLE,
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status_code,
+        )
+
+
+class UpstreamRateLimitError(IndexedTransferProviderError):
+    """Raised when the upstream indexed transfer provider rate-limits requests."""
+
+    def __init__(
+        self,
+        message: str = "Upstream indexed transfer provider rate limit exceeded.",
+    ) -> None:
+        super().__init__(
+            message,
+            code="UPSTREAM_RATE_LIMITED",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+
+class TransferOrderingResolutionError(IndexedTransferProviderError):
+    """Raised when global ordering across transfer streams cannot be established safely."""
+
+    def __init__(
+        self,
+        message: str = (
+            "Unable to establish globally ordered wallet transfers within upstream fetch bounds."
+        ),
+    ) -> None:
+        super().__init__(
+            message,
+            code="TRANSFER_ORDERING_UNRESOLVED",
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 

@@ -1,7 +1,7 @@
 # NODARA — Backend
 
 **See Beyond the Blockchain.**  
-AI-Powered Blockchain Intelligence backend built with Python 3.11+ and FastAPI as a modular monolith targeting **Base Mainnet**.
+AI-Powered Blockchain Intelligence backend built with Python 3.11+ and FastAPI as a modular monolith targeting **Base Mainnet** (Chain ID `8453`).
 
 ## Prerequisites
 
@@ -32,12 +32,16 @@ cp .env.example .env
 
 ## Environment Variables
 
-Configure Base Mainnet RPC settings in `backend/.env` (see `backend/.env.example`):
+Configure Base Mainnet RPC and indexed transfer settings in `backend/.env` (see `backend/.env.example`):
 
 - `DEFAULT_NETWORK=base-mainnet`
 - `DEFAULT_CHAIN_ID=8453`
 - `BASE_RPC_URL=https://mainnet.base.org` (replaceable with Alchemy or another Base RPC provider URL)
 - `RPC_TIMEOUT_SECONDS=10.0`
+- `ALCHEMY_API_KEY=` (optional for Batches 1–2.2; required when querying indexed wallet transfers)
+- `ALCHEMY_BASE_URL=https://base-mainnet.g.alchemy.com/v2`
+- `ALCHEMY_TIMEOUT_SECONDS=15.0`
+- `TRANSFER_CURSOR_SECRET=` (required when issuing or verifying HMAC-SHA256 signed pagination cursors)
 
 ## Running the Development Server
 
@@ -101,3 +105,19 @@ Expected response (`200 OK`):
     "timestamp": "2026-12-10T17:15:00Z"
 }
 ```
+
+### Indexed Wallet Transfers (`GET /api/v1/wallets/{address}/transfers`)
+
+Retrieves normalized incoming and outgoing asset transfers (`external`, `internal`, `erc20`, `erc721`, `erc1155`) on Base Mainnet via Alchemy's `alchemy_getAssetTransfers` API with HMAC-SHA256 cursor pagination:
+
+```bash
+curl -s "http://127.0.0.1:8000/api/v1/wallets/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/transfers?direction=both&categories=external,erc20&limit=25" | python3 -m json.tool
+```
+
+Query parameters:
+- `direction`: `incoming`, `outgoing`, or `both` (default: `both`)
+- `category` / `categories`: repeatable `?category=erc20` or comma-separated `?categories=external,erc20` (default: all 5 categories)
+- `order`: `asc` or `desc` (default: `desc`)
+- `limit`: integer between `1` and `100` (default: `25`)
+- `cursor`: opaque HMAC-SHA256 signed pagination token returned in `next_cursor`
+- `exclude_zero_value`: boolean (default: `true`)

@@ -31,9 +31,7 @@ def validate_evm_address(address: str) -> str:
     hex_body = address[2:]
     is_single_case = hex_body == hex_body.lower() or hex_body == hex_body.upper()
     if not is_single_case and not AsyncWeb3.is_checksum_address(address):
-        raise InvalidWalletAddressError(
-            "Invalid EVM wallet address checksum."
-        )
+        raise InvalidWalletAddressError("Invalid EVM wallet address checksum.")
 
     return AsyncWeb3.to_checksum_address(address)
 

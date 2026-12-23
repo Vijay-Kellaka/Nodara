@@ -5,9 +5,11 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from nodara.blockchain.base import RPCProvider
+from nodara.blockchain.alchemy import AlchemyTransferProvider
+from nodara.blockchain.base import IndexedTransferProvider, RPCProvider
 from nodara.blockchain.rpc import Web3RPCProvider
 from nodara.blockchain.service import NetworkStatusService
+from nodara.blockchain.transfers import WalletTransferService
 from nodara.blockchain.wallet import WalletService
 from nodara.core.config import Settings, get_settings
 
@@ -37,6 +39,33 @@ async def get_rpc_provider(
 RPCProviderDep = Annotated[RPCProvider, Depends(get_rpc_provider)]
 
 
+async def get_indexed_transfer_provider(
+    request: Request,
+    settings: SettingsDep,
+) -> AsyncIterator[IndexedTransferProvider]:
+    """Yield the app-scoped IndexedTransferProvider or manage a fallback provider cleanly."""
+    provider = getattr(request.app.state, "indexed_provider", None)
+    if isinstance(provider, IndexedTransferProvider):
+        yield provider
+        return
+
+    fallback_provider = AlchemyTransferProvider(
+        api_key=settings.alchemy_api_key,
+        base_url=settings.alchemy_base_url,
+        timeout_seconds=settings.alchemy_timeout_seconds,
+    )
+    try:
+        yield fallback_provider
+    finally:
+        await fallback_provider.close()
+
+
+IndexedTransferProviderDep = Annotated[
+    IndexedTransferProvider,
+    Depends(get_indexed_transfer_provider),
+]
+
+
 def get_network_status_service(
     settings: SettingsDep,
     provider: RPCProviderDep,
@@ -62,4 +91,18 @@ def get_wallet_service(
 WalletServiceDep = Annotated[
     WalletService,
     Depends(get_wallet_service),
+]
+
+
+def get_wallet_transfer_service(
+    settings: SettingsDep,
+    provider: IndexedTransferProviderDep,
+) -> WalletTransferService:
+    """Provide the indexed wallet transfer service wired with settings and indexed provider."""
+    return WalletTransferService(provider=provider, settings=settings)
+
+
+WalletTransferServiceDep = Annotated[
+    WalletTransferService,
+    Depends(get_wallet_transfer_service),
 ]

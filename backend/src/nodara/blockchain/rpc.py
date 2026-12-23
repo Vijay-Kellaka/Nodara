@@ -50,11 +50,7 @@ class Web3RPCProvider(RPCProvider):
             operation="eth_chainId",
             coro=self._w3.eth.chain_id,
         )
-        if (
-            isinstance(raw_chain_id, bool)
-            or not isinstance(raw_chain_id, int)
-            or raw_chain_id <= 0
-        ):
+        if isinstance(raw_chain_id, bool) or not isinstance(raw_chain_id, int) or raw_chain_id <= 0:
             logger.warning(
                 "Invalid chain ID payload received from RPC provider",
                 extra={"provider": self.provider_name, "rpc_host": self._rpc_host},
@@ -87,11 +83,7 @@ class Web3RPCProvider(RPCProvider):
             operation="eth_getBalance",
             coro=self._w3.eth.get_balance(checksum_address),
         )
-        if (
-            isinstance(raw_balance, bool)
-            or not isinstance(raw_balance, int)
-            or raw_balance < 0
-        ):
+        if isinstance(raw_balance, bool) or not isinstance(raw_balance, int) or raw_balance < 0:
             logger.warning(
                 "Invalid balance payload received from RPC provider",
                 extra={"provider": self.provider_name, "rpc_host": self._rpc_host},
@@ -125,9 +117,7 @@ class Web3RPCProvider(RPCProvider):
         if self._closed:
             if inspect.iscoroutine(coro):
                 coro.close()
-            raise BlockchainConnectionError(
-                "Base Mainnet RPC provider is closed."
-            )
+            raise BlockchainConnectionError("Base Mainnet RPC provider is closed.")
 
         try:
             return await asyncio.wait_for(coro, timeout=self._timeout_seconds)
@@ -141,9 +131,7 @@ class Web3RPCProvider(RPCProvider):
                     "timeout_seconds": self._timeout_seconds,
                 },
             )
-            raise BlockchainConnectionError(
-                "Base Mainnet RPC request timed out."
-            ) from exc
+            raise BlockchainConnectionError("Base Mainnet RPC request timed out.") from exc
         except Web3Exception as exc:
             logger.warning(
                 "Blockchain RPC provider error",
@@ -154,9 +142,7 @@ class Web3RPCProvider(RPCProvider):
                     "error_type": type(exc).__name__,
                 },
             )
-            raise BlockchainConnectionError(
-                "Base Mainnet RPC provider returned an error."
-            ) from exc
+            raise BlockchainConnectionError("Base Mainnet RPC provider returned an error.") from exc
         except Exception as exc:
             logger.warning(
                 "Unexpected transport error communicating with blockchain RPC",
