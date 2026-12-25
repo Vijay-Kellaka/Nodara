@@ -127,7 +127,6 @@ async def test_gemini_provider_sends_header_key_and_parses_usage() -> None:
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         provider = GeminiAIProvider(
             api_key="super-secret-test-key",
-            model="gemini-2.0-flash",
             client=client,
         )
         resp = await provider.generate(
@@ -139,10 +138,206 @@ async def test_gemini_provider_sends_header_key_and_parses_usage() -> None:
         )
 
     assert "super-secret-test-key" not in captured["url"]
+    assert "/models/gemini-3.8-flash:generateContent" in str(captured["url"])
     assert captured["api_key_header"] == "super-secret-test-key"
     assert resp.text == '{"text": "ok"}'
+    assert resp.model == "gemini-3.8-flash"
+    assert provider._timeout_seconds == 60.0
     assert resp.usage.total_tokens == 65
     assert resp.provider == "gemini"
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_skips_thought_parts_and_engine_strips_json_fence() -> None:
+    """Thinking-model thought parts are excluded so JSON validation succeeds cleanly."""
+
+    def thought_parts_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "Internal reasoning before JSON."},
+                                {
+                                    "text": (
+                                        "```json\n"
+                                        '{"text":"Observed 1 self-transfer.","observed_evidence":[],'
+                                        '"ai_interpretation":[],"evidence_references":["IND-SELF-TX"],'
+                                        '"limitations":[]}\n'
+                                        "```"
+                                    )
+                                },
+                            ]
+                        },
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 30,
+                    "candidatesTokenCount": 20,
+                    "thoughtsTokenCount": 12,
+                    "totalTokenCount": 62,
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(thought_parts_handler)) as client:
+        provider = GeminiAIProvider(api_key="k", client=client)
+        engine = EvidenceGroundedAIEngine(provider=provider, settings=Settings(_env_file=None))
+        output = await engine.summarize_investigation(
+            evidence_bundle={"findings": [{"rule_id": "IND-SELF-TX"}]}
+        )
+
+    assert output.text == "Observed 1 self-transfer."
+    assert output.evidence_references == ["IND-SELF-TX"]
+    assert output.usage.total_tokens == 62
+
+
+@pytest.mark.asyncio
+async def test_gemini_request_sets_json_response_schema_and_extracts_wrapped_json() -> None:
+    """Gemini enforces structured JSON schema and engine safely unwraps fenced/prefixed JSON."""
+    captured_payload: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal captured_payload
+        captured_payload = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        "Here is the report:\n```json\n"
+                                        '{"text":"## Executive Summary\\nObserved 1 self-transfer.",'
+                                        '"observed_evidence":["1 self-transfer"],'
+                                        '"ai_interpretation":[],'
+                                        '"evidence_references":["IND-SELF-TX","FAKE-REF"],'
+                                        '"limitations":[]}\n```'
+                                    )
+                                }
+                            ]
+                        },
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 20,
+                    "candidatesTokenCount": 25,
+                    "totalTokenCount": 45,
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiAIProvider(api_key="k", client=client)
+        engine = EvidenceGroundedAIEngine(provider=provider, settings=Settings(_env_file=None))
+        output = await engine.summarize_investigation(
+            evidence_bundle={"findings": [{"rule_id": "IND-SELF-TX"}]}
+        )
+
+    schema = captured_payload["generationConfig"]["responseSchema"]
+    assert schema["type"] == "OBJECT"
+    assert set(schema["required"]) == {
+        "text",
+        "observed_evidence",
+        "ai_interpretation",
+        "evidence_references",
+        "limitations",
+    }
+    assert output.text.startswith("## Executive Summary\n")
+    # Strict evidence validation still removes fabricated citations
+    assert output.evidence_references == ["IND-SELF-TX"]
+    assert any("unverified citation" in lim for lim in output.limitations)
+
+
+@pytest.mark.asyncio
+async def test_gemini_max_tokens_truncation_raises_clear_error_and_default_raised() -> None:
+    """MAX_TOKENS truncation fails gracefully with a clear message and default cap is 4096."""
+    assert Settings(_env_file=None).gemini_max_output_tokens == 4096
+
+    def truncated_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "MAX_TOKENS",
+                        "content": {"parts": [{"text": '{"text":"partial report'}]},
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 500,
+                    "candidatesTokenCount": 1024,
+                    "totalTokenCount": 1524,
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(truncated_handler)) as client:
+        provider = GeminiAIProvider(api_key="k", client=client)
+        with pytest.raises(AIProviderUnavailableError, match="truncated"):
+            await provider.generate(
+                AIProviderRequest(system_instruction="s", user_prompt="u", max_output_tokens=1024)
+            )
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_retries_transient_503_only_within_bounds() -> None:
+    """Gemini provider retries transient 503 responses with bounded attempts."""
+    attempts = 0
+
+    def transient_503_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": '{"text": "recovered"}'}]}}],
+                "usageMetadata": {
+                    "promptTokenCount": 10,
+                    "candidatesTokenCount": 5,
+                    "totalTokenCount": 15,
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transient_503_handler)) as client:
+        provider = GeminiAIProvider(
+            api_key="k",
+            retry_base_delay_seconds=0.0,
+            client=client,
+        )
+        resp = await provider.generate(
+            AIProviderRequest(system_instruction="s", user_prompt="u", max_output_tokens=64)
+        )
+    assert attempts == 3
+    assert resp.text == '{"text": "recovered"}'
+
+    persistent_attempts = 0
+
+    def persistent_503_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal persistent_attempts
+        persistent_attempts += 1
+        return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(persistent_503_handler)) as client:
+        provider = GeminiAIProvider(
+            api_key="k",
+            retry_base_delay_seconds=0.0,
+            client=client,
+        )
+        with pytest.raises(AIProviderUnavailableError):
+            await provider.generate(
+                AIProviderRequest(system_instruction="s", user_prompt="u", max_output_tokens=64)
+            )
+    assert persistent_attempts == 3
 
 
 @pytest.mark.asyncio

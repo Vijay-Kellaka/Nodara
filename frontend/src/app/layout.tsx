@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { SmoothScrollProvider } from "@/components/smooth-scroll-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
@@ -51,7 +52,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="min-h-screen bg-bg text-text antialiased">
         <ThemeProvider>
-          <AppShell>{children}</AppShell>
+          <SmoothScrollProvider>
+            <AppShell>{children}</AppShell>
+          </SmoothScrollProvider>
         </ThemeProvider>
       </body>
     </html>

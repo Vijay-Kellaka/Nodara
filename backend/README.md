@@ -47,7 +47,7 @@ Configure Base Mainnet RPC and indexed transfer settings in `backend/.env` (see 
 - `DATABASE_PATH=./data/nodara.db` (local SQLite persistence path for investigations, findings, summaries, and Q&A; use `:memory:` for ephemeral testing)
 - `GEMINI_API_KEY=` (optional backend-only Gemini API credential; required only for `/investigations/{id}/summary` and `/investigations/{id}/ask`)
 - `GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta`
-- `GEMINI_MODEL=gemini-2.0-flash`
+- `GEMINI_MODEL=gemini-3.8-flash`
 - `GEMINI_TIMEOUT_SECONDS=20.0`
 - `GEMINI_MAX_OUTPUT_TOKENS=1024`
 - `AI_MAX_REQUESTS_PER_INVESTIGATION=10` (per-investigation budget across summaries and Q&A)

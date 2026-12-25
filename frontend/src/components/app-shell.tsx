@@ -12,7 +12,6 @@ import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { GlobalSearch } from "@/components/global-search";
-import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -31,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg text-text">
-      <header className="sticky top-0 z-40 h-14 border-b border-border bg-surface/95">
+      <header className="sticky top-0 z-40 h-14 border-b border-border bg-[var(--header-bg)] backdrop-blur-md">
         <div className="mx-auto flex h-full max-w-[1440px] items-center gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <button
@@ -85,10 +84,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto hidden w-full max-w-md md:block">
             <GlobalSearch size="compact" />
           </div>
-
-          <div className="ml-auto flex items-center gap-2 md:ml-0">
-            <ThemeToggle compact />
-          </div>
         </div>
       </header>
 
@@ -120,7 +115,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 nodara-enter">
         {children}
       </main>
 

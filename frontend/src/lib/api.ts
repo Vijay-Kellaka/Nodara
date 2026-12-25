@@ -154,12 +154,14 @@ async function request<T>(
         }
         throw new ApiError({
           message:
-            errorPayload?.message ||
-            (res.status === 431 || res.status === 414
-              ? "Pagination request URL or headers exceeded server limits. Try returning to page 1 or adjusting filters."
-              : res.status === 502 || res.status === 503 || res.status === 504
-                ? "Upstream blockchain or backend service is temporarily unavailable."
-                : `Request failed with status ${res.status}.`),
+            res.status === 429 || errorPayload?.code === "AI_REQUEST_LIMIT_EXCEEDED"
+              ? "AI usage quota reached. Please try again after your quota resets."
+              : errorPayload?.message ||
+                (res.status === 431 || res.status === 414
+                  ? "Pagination request URL or headers exceeded server limits. Try returning to page 1 or adjusting filters."
+                  : res.status === 502 || res.status === 503 || res.status === 504
+                    ? "Upstream blockchain or backend service is temporarily unavailable."
+                    : `Request failed with status ${res.status}.`),
           status: res.status,
           code: errorPayload?.code || `HTTP_${res.status}`,
           requestId: errorPayload?.request_id ?? requestId,
@@ -415,7 +417,7 @@ export const nodaraApi = {
       `/investigations/${encodeURIComponent(investigationId)}/summary`,
       {
         method: "POST",
-        timeoutMs: 45_000,
+        timeoutMs: 75_000,
       }
     );
   },
@@ -427,7 +429,7 @@ export const nodaraApi = {
       {
         method: "POST",
         body: payload,
-        timeoutMs: 45_000,
+        timeoutMs: 75_000,
       }
     );
   },

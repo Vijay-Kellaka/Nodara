@@ -6,3 +6,7 @@ __pycache__/
 .env
 data/
 frontend/tsconfig.tsbuildinfo
+
+# Frontend generated files
+frontend/.next/
+frontend/node_modules/

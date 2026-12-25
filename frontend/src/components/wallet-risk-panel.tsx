@@ -63,7 +63,7 @@ export function WalletRiskPanel({
   const overall = assessment.overall_assessment;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 nodara-enter">
       <div className="flex items-start gap-2.5 rounded-lg border border-border bg-surface-subtle/60 px-4 py-3 text-xs text-text-secondary">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
         <div className="space-y-1">

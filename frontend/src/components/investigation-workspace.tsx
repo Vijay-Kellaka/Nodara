@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import {
+  EvidenceReferenceChips,
+  FormattedAnalystText,
+  InvestigationReport,
+} from "@/components/investigation-report";
+import {
   LOADING_MESSAGES,
   LoadingStatus,
   PanelLoadingState,
@@ -181,6 +186,14 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
     );
   }
 
+  const handleSelectRuleId = (ruleId: string) => {
+    const matching = data.findings.find((f) => f.rule_id === ruleId);
+    if (matching) {
+      setExpandedFinding(matching.id);
+    }
+    setTab("findings");
+  };
+
   const aiLimitReached = data.ai_requests_used >= data.ai_requests_limit;
 
   return (
@@ -234,21 +247,16 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <MetricTile
-            label="Persisted Findings"
+            label="Findings"
             value={formatNumber(data.findings.length)}
-            subtext="Deterministic M4 ruleset"
+            subtext="Deterministic indicators"
           />
           <MetricTile
-            label="AI Quota Used"
-            value={`${data.ai_requests_used} / ${data.ai_requests_limit}`}
-            subtext={aiLimitReached ? "Quota reached for this record" : "Remaining calls available"}
-          />
-          <MetricTile
-            label="Q&A Exchanges"
+            label="Analyst Q&A"
             value={formatNumber(data.qa_count)}
-            subtext="Persisted analyst questions"
+            subtext="Saved exchanges"
           />
           <MetricTile
             label="Created"
@@ -386,11 +394,14 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
                           )}
 
                           {finding.evidence_references.length > 0 && (
-                            <div>
-                              <h4 className="mb-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                                Evidence References ({finding.evidence_references.length})
-                              </h4>
-                              <div className="max-h-56 overflow-y-auto rounded border border-border bg-surface p-3 font-mono text-[11px] text-text-secondary">
+                            <details className="group rounded border border-border bg-surface">
+                              <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-text-muted hover:text-text">
+                                Raw Evidence References ({finding.evidence_references.length})
+                              </summary>
+                              <div
+                                data-lenis-prevent
+                                className="max-h-56 overflow-y-auto border-t border-border p-3 font-mono text-[11px] text-text-secondary"
+                              >
                                 {finding.evidence_references.map((ref, idx) => (
                                   <div
                                     key={idx}
@@ -400,7 +411,7 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
                                   </div>
                                 ))}
                               </div>
-                            </div>
+                            </details>
                           )}
                         </div>
                       )}
@@ -415,10 +426,10 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
 
       {/* AI Summary Tab */}
       {tab === "summary" && (
-        <div className="space-y-4">
+        <div className="space-y-4 nodara-enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-text-muted">
-              Evidence-grounded summary verified against stored investigation citations.
+              Evidence-grounded analyst report verified against investigation findings.
             </div>
             <button
               type="button"
@@ -434,6 +445,12 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
             </button>
           </div>
 
+          {aiLimitReached && (
+            <div className="rounded-lg border border-border bg-surface-subtle/60 px-4 py-3 text-xs text-text-secondary">
+              AI usage quota reached. Please try again after your quota resets.
+            </div>
+          )}
+
           {summaryError && (
             <ErrorBanner
               title="Could not generate AI summary"
@@ -447,96 +464,30 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
           ) : !summary ? (
             <EmptyState
               title="No AI summary generated yet"
-              description="Generate a citation-checked summary grounded strictly in this investigation's persisted snapshots and deterministic findings."
+              description="Generate a citation-checked analyst report grounded strictly in this investigation's persisted snapshots and deterministic findings."
             />
           ) : (
-            <div className="space-y-4">
-              <SectionCard
-                title="Grounded Investigation Summary"
-                description={`Model: ${summary.provider} / ${summary.model} · Generated ${formatUtcTimestamp(summary.created_at)}`}
-                actions={
-                  <span className="font-mono text-[11px] text-text-muted tabular-nums">
-                    {formatNumber(summary.usage.total_tokens)} tokens
-                  </span>
-                }
-              >
-                <p className="text-sm leading-relaxed text-text whitespace-pre-wrap">
-                  {summary.summary}
-                </p>
-              </SectionCard>
-
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <SectionCard title="Observed Evidence">
-                  {summary.observed_evidence.length === 0 ? (
-                    <p className="text-xs text-text-muted">None listed.</p>
-                  ) : (
-                    <ul className="space-y-1.5 text-xs leading-relaxed text-text-secondary">
-                      {summary.observed_evidence.map((item, i) => (
-                        <li key={i}>• {item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </SectionCard>
-
-                <SectionCard title="AI Interpretation">
-                  {summary.ai_interpretation.length === 0 ? (
-                    <p className="text-xs text-text-muted">None listed.</p>
-                  ) : (
-                    <ul className="space-y-1.5 text-xs leading-relaxed text-text-secondary">
-                      {summary.ai_interpretation.map((item, i) => (
-                        <li key={i}>• {item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </SectionCard>
-
-                <SectionCard title="Evidence References">
-                  {summary.evidence_references.length === 0 ? (
-                    <p className="text-xs text-text-muted">None cited.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {summary.evidence_references.map((ref, i) => (
-                        <span
-                          key={i}
-                          className="rounded border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-text-secondary break-all"
-                        >
-                          {ref}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </SectionCard>
-
-                <SectionCard title="Limitations">
-                  {summary.limitations.length === 0 ? (
-                    <p className="text-xs text-text-muted">No additional limitations listed.</p>
-                  ) : (
-                    <ul className="space-y-1.5 text-xs leading-relaxed text-text-secondary">
-                      {summary.limitations.map((item, i) => (
-                        <li key={i}>• {item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </SectionCard>
-              </div>
-            </div>
+            <InvestigationReport
+              summary={summary}
+              onSelectRuleId={handleSelectRuleId}
+            />
           )}
         </div>
       )}
 
       {/* Ask AI Tab */}
       {tab === "ask" && (
-        <div className="space-y-5">
+        <div className="space-y-5 nodara-enter">
           <SectionCard
             title="Ask About Stored Evidence"
-            description="Questions are answered strictly from this investigation's persisted blockchain evidence and read-only tools."
-            actions={
-              <span className="font-mono text-[11px] text-text-muted tabular-nums">
-                Quota: {data.ai_requests_used}/{data.ai_requests_limit}
-              </span>
-            }
+            description="Questions are answered strictly from this investigation's verified on-chain evidence."
           >
             <form onSubmit={handleAsk} className="space-y-3">
+              {aiLimitReached && (
+                <div className="rounded-md border border-border bg-surface-subtle/60 px-3.5 py-2.5 text-xs text-text-secondary">
+                  AI usage quota reached. Please try again after your quota resets.
+                </div>
+              )}
               {askError && (
                 <ErrorBanner title="Question could not be answered" error={askError} />
               )}
@@ -548,8 +499,8 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
                 disabled={asking || aiLimitReached}
                 placeholder={
                   aiLimitReached
-                    ? "AI request quota reached for this investigation."
-                    : "e.g. Which indicators triggered and what transfer evidence supports them?"
+                    ? "AI usage quota reached. Please try again after your quota resets."
+                    : "e.g. What are the dominant asset flows and which indicators warrant closer review?"
                 }
                 className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-xs leading-relaxed text-text placeholder:text-text-muted focus:border-border-strong focus:outline-none disabled:opacity-50"
               />
@@ -580,69 +531,69 @@ export function InvestigationWorkspace({ investigationId }: { investigationId: s
                 <SectionCard
                   key={ans.id}
                   title={ans.question}
-                  description={`${ans.provider} / ${ans.model} · ${ans.tool_calls_used} tool call(s) · ${formatNumber(ans.usage.total_tokens)} tokens · ${formatUtcTimestamp(ans.created_at)}`}
+                  description={formatUtcTimestamp(ans.created_at)}
                 >
                   <div className="space-y-4 text-xs">
-                    <p className="text-sm leading-relaxed text-text whitespace-pre-wrap">
-                      {ans.answer}
-                    </p>
-
-                    <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 md:grid-cols-2">
-                      <div>
-                        <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
-                          Observed Evidence
-                        </div>
-                        <ul className="space-y-1 text-text-secondary">
-                          {ans.observed_evidence.length === 0 ? (
-                            <li className="text-text-muted">None listed.</li>
-                          ) : (
-                            ans.observed_evidence.map((e, i) => <li key={i}>• {e}</li>)
-                          )}
-                        </ul>
-                      </div>
-                      <div>
-                        <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
-                          AI Interpretation
-                        </div>
-                        <ul className="space-y-1 text-text-secondary">
-                          {ans.ai_interpretation.length === 0 ? (
-                            <li className="text-text-muted">None listed.</li>
-                          ) : (
-                            ans.ai_interpretation.map((e, i) => <li key={i}>• {e}</li>)
-                          )}
-                        </ul>
-                      </div>
-                    </div>
+                    <FormattedAnalystText text={ans.answer} />
 
                     {ans.evidence_references.length > 0 && (
                       <div className="border-t border-border pt-3">
-                        <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-text-muted">
-                          Citations
+                        <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                          Cited Evidence
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {ans.evidence_references.map((ref, i) => (
-                            <span
-                              key={i}
-                              className="rounded border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[10px] text-text-secondary break-all"
-                            >
-                              {ref}
-                            </span>
-                          ))}
-                        </div>
+                        <EvidenceReferenceChips
+                          references={ans.evidence_references}
+                          onSelectRuleId={handleSelectRuleId}
+                        />
                       </div>
                     )}
 
-                    {ans.limitations.length > 0 && (
-                      <div className="border-t border-border pt-3">
-                        <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
-                          Limitations
+                    {(ans.observed_evidence.length > 0 ||
+                      ans.ai_interpretation.length > 0 ||
+                      ans.limitations.length > 0) && (
+                      <details className="rounded border border-border bg-surface-subtle/35">
+                        <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-medium text-text-secondary hover:text-text">
+                          Supporting facts, interpretation &amp; limitations
+                        </summary>
+                        <div className="grid grid-cols-1 gap-4 border-t border-border p-3 md:grid-cols-2">
+                          <div>
+                            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                              Verified Facts
+                            </div>
+                            <ul className="space-y-1 text-text-secondary">
+                              {ans.observed_evidence.length === 0 ? (
+                                <li className="text-text-muted">None listed.</li>
+                              ) : (
+                                ans.observed_evidence.map((e, i) => <li key={i}>• {e}</li>)
+                              )}
+                            </ul>
+                          </div>
+                          <div>
+                            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                              Interpretation &amp; Hypotheses
+                            </div>
+                            <ul className="space-y-1 text-text-secondary">
+                              {ans.ai_interpretation.length === 0 ? (
+                                <li className="text-text-muted">None listed.</li>
+                              ) : (
+                                ans.ai_interpretation.map((e, i) => <li key={i}>• {e}</li>)
+                              )}
+                            </ul>
+                          </div>
+                          {ans.limitations.length > 0 && (
+                            <div className="md:col-span-2 border-t border-border pt-2">
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                                Uncertainty &amp; Limitations
+                              </div>
+                              <ul className="space-y-1 text-text-muted">
+                                {ans.limitations.map((lim, i) => (
+                                  <li key={i}>• {lim}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
                         </div>
-                        <ul className="space-y-1 text-text-muted">
-                          {ans.limitations.map((lim, i) => (
-                            <li key={i}>• {lim}</li>
-                          ))}
-                        </ul>
-                      </div>
+                      </details>
                     )}
                   </div>
                 </SectionCard>

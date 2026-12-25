@@ -1652,3 +1652,51 @@ def test_cursor_codec_v2_compresses_full_carry_over_and_keeps_v1_compat() -> Non
             order=SortOrder.DESC,
             exclude_zero_value=True,
         )
+
+
+@pytest.mark.anyio
+async def test_bidirectional_pagination_stops_fetching_when_carry_headroom_exhausted() -> None:
+    """When carry-over headroom hits 0 before frontier resolves, stop fetching instead of overflowing."""
+
+    class DenseSameBlockProvider(IndexedTransferProvider):
+        def __init__(self) -> None:
+            self.calls = 0
+
+        @property
+        def provider_name(self) -> str:
+            return "dense-same-block-provider"
+
+        async def get_asset_transfers(self, query: AssetTransferQuery) -> RawAssetTransferPage:
+            self.calls += 1
+            side = "in" if query.to_address is not None else "out"
+            start = int(query.page_key) if query.page_key is not None else 0
+            # Keep every transfer on the exact same block so frontier never resolves.
+            items = [
+                _make_raw_tx(
+                    tx_hash=f"0x{(start + i + (1000 if side == 'out' else 1)):064x}",
+                    block_num=74_300_000,
+                    from_addr=COUNTERPARTY if side == "in" else WALLET_CHECKSUM,
+                    to_addr=WALLET_CHECKSUM if side == "in" else COUNTERPARTY,
+                    unique_id=f"{side}-{start + i}",
+                )
+                for i in range(query.max_count)
+            ]
+            return RawAssetTransferPage(transfers=items, page_key=str(start + query.max_count))
+
+    provider = DenseSameBlockProvider()
+    service = WalletTransferService(
+        provider=provider,
+        settings=Settings(_env_file=None, transfer_cursor_secret="headroom-test-secret"),
+        max_fetch_rounds=25,
+    )
+
+    with pytest.raises(TransferOrderingResolutionError) as exc_info:
+        await service.get_wallet_transfers(
+            address=WALLET_CHECKSUM,
+            direction=TransferDirectionFilter.BOTH,
+            order=SortOrder.DESC,
+            limit=10,
+        )
+    assert exc_info.value.code == "TRANSFER_ORDERING_UNRESOLVED"
+    # Stops as soon as carry-over headroom (24) is exhausted, rather than burning all 25 rounds.
+    assert provider.calls < 25

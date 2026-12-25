@@ -67,9 +67,9 @@ class Settings(BaseSettings):
         default="https://generativelanguage.googleapis.com/v1beta",
         min_length=1,
     )
-    gemini_model: str = Field(default="gemini-2.0-flash", min_length=1, max_length=128)
-    gemini_timeout_seconds: float = Field(default=20.0, gt=0.0, le=120.0)
-    gemini_max_output_tokens: int = Field(default=1024, ge=64, le=8192)
+    gemini_model: str = Field(default="gemini-3.8-flash", min_length=1, max_length=128)
+    gemini_timeout_seconds: float = Field(default=60.0, gt=0.0, le=120.0)
+    gemini_max_output_tokens: int = Field(default=4096, ge=64, le=8192)
     ai_max_requests_per_investigation: int = Field(default=10, ge=1, le=100)
     ai_max_tool_calls_per_request: int = Field(default=4, ge=0, le=20)
     ai_max_question_length: int = Field(default=1000, ge=10, le=4000)

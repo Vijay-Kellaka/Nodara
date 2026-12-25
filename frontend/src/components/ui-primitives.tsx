@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Check, Copy, ExternalLink } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import type { ApiError } from "@/lib/api";
@@ -106,7 +106,9 @@ export function SectionCard({
   noPadding?: boolean;
 }) {
   return (
-    <section className={`rounded-lg border border-border bg-surface ${className}`}>
+    <section
+      className={`rounded-lg border border-border bg-surface shadow-[var(--shadow-xs)] transition-colors ${className}`}
+    >
       {(title || actions) && (
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="min-w-0">
@@ -125,6 +127,59 @@ export function SectionCard({
   );
 }
 
+export function CollapsibleSection({
+  title,
+  description,
+  meta,
+  defaultOpen = false,
+  noPadding = false,
+  className = "",
+  children,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  meta?: ReactNode;
+  defaultOpen?: boolean;
+  noPadding?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  return (
+    <section
+      className={`rounded-lg border border-border bg-surface shadow-[var(--shadow-xs)] ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-surface-hover/50"
+      >
+        <div className="min-w-0">
+          <div className="text-sm font-medium tracking-tight text-text">{title}</div>
+          {description && (
+            <p className="mt-0.5 text-xs text-text-muted">{description}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5 text-text-muted">
+          {meta && <span className="text-xs">{meta}</span>}
+          <ChevronDown
+            className={`h-4 w-4 transition-transform duration-200 ${
+              open ? "rotate-180" : ""
+            }`}
+          />
+        </div>
+      </button>
+      {open && (
+        <div className={`border-t border-border ${noPadding ? "" : "p-5"}`}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MetricTile({
   label,
   value,
@@ -137,7 +192,7 @@ export function MetricTile({
   mono?: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface px-4 py-3.5">
+    <div className="rounded-lg border border-border bg-surface px-4 py-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)]">
       <div className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
         {label}
       </div>

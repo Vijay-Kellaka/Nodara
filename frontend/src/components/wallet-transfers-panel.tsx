@@ -56,6 +56,7 @@ export function WalletTransfersPanel({ address }: { address: string }) {
   const [excludeZero, setExcludeZero] = useState(true);
   const [fromBlock, setFromBlock] = useState("");
   const [toBlock, setToBlock] = useState("");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   // Applied filter snapshot for cursor consistency
   const [appliedFromBlock, setAppliedFromBlock] = useState("");
@@ -152,14 +153,41 @@ export function WalletTransfersPanel({ address }: { address: string }) {
     setCursorStack((prev) => prev.slice(0, -1));
   };
 
+  const advancedFilterCount =
+    (selectedCategories.length < ALL_CATEGORIES.length ? 1 : 0) +
+    (appliedFromBlock.trim() || appliedToBlock.trim() ? 1 : 0) +
+    (!excludeZero ? 1 : 0);
+
   return (
     <div className="space-y-4">
       <SectionCard
         title="Filters"
         description="Cursor-paginated indexed asset transfers on Base Mainnet."
-        actions={<LatencyTag ms={latencyMs} cached={cached} />}
+        actions={
+          <div className="flex items-center gap-3">
+            <LatencyTag ms={latencyMs} cached={cached} />
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+              aria-expanded={showAdvancedFilters}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-subtle hover:text-text"
+            >
+              <span>Advanced filters</span>
+              {advancedFilterCount > 0 && (
+                <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-text">
+                  {advancedFilterCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  showAdvancedFilters ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+          </div>
+        }
       >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="space-y-1 text-xs">
             <span className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
               Direction
@@ -213,8 +241,72 @@ export function WalletTransfersPanel({ address }: { address: string }) {
               <option value={100}>100 per page</option>
             </select>
           </label>
+        </div>
 
-          <div className="flex items-end pb-1">
+        {showAdvancedFilters && (
+          <div className="mt-4 space-y-4 border-t border-border pt-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                  Categories
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_CATEGORIES.map((cat) => {
+                    const active = selectedCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategory(cat)}
+                        aria-pressed={active}
+                        className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? "border-border-strong bg-surface-subtle text-text"
+                            : "border-border bg-surface text-text-muted hover:text-text"
+                        }`}
+                      >
+                        {humanizeCategory(cat)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="space-y-1 text-xs">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    From Block
+                  </span>
+                  <input
+                    type="text"
+                    value={fromBlock}
+                    onChange={(e) => setFromBlock(e.target.value)}
+                    placeholder="0x0 or number"
+                    className="h-8 w-28 rounded-md border border-border bg-surface px-2 font-mono text-xs text-text placeholder:font-sans placeholder:text-text-muted focus:border-border-strong focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    To Block
+                  </span>
+                  <input
+                    type="text"
+                    value={toBlock}
+                    onChange={(e) => setToBlock(e.target.value)}
+                    placeholder="latest"
+                    className="h-8 w-28 rounded-md border border-border bg-surface px-2 font-mono text-xs text-text placeholder:font-sans placeholder:text-text-muted focus:border-border-strong focus:outline-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={applyBlockRange}
+                  className="h-8 rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-text hover:bg-surface-hover"
+                >
+                  Apply
+                </button>
+              </div>
+            </div>
+
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
               <input
                 type="checkbox"
@@ -228,69 +320,7 @@ export function WalletTransfersPanel({ address }: { address: string }) {
               Exclude zero-value transfers
             </label>
           </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-              Categories
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {ALL_CATEGORIES.map((cat) => {
-                const active = selectedCategories.includes(cat);
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => toggleCategory(cat)}
-                    aria-pressed={active}
-                    className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      active
-                        ? "border-border-strong bg-surface-subtle text-text"
-                        : "border-border bg-surface text-text-muted hover:text-text"
-                    }`}
-                  >
-                    {humanizeCategory(cat)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="space-y-1 text-xs">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                From Block
-              </span>
-              <input
-                type="text"
-                value={fromBlock}
-                onChange={(e) => setFromBlock(e.target.value)}
-                placeholder="0x0 or number"
-                className="h-8 w-28 rounded-md border border-border bg-surface px-2 font-mono text-xs text-text placeholder:font-sans placeholder:text-text-muted focus:border-border-strong focus:outline-none"
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                To Block
-              </span>
-              <input
-                type="text"
-                value={toBlock}
-                onChange={(e) => setToBlock(e.target.value)}
-                placeholder="latest"
-                className="h-8 w-28 rounded-md border border-border bg-surface px-2 font-mono text-xs text-text placeholder:font-sans placeholder:text-text-muted focus:border-border-strong focus:outline-none"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={applyBlockRange}
-              className="h-8 rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-text hover:bg-surface-hover"
-            >
-              Apply
-            </button>
-          </div>
-        </div>
+        )}
       </SectionCard>
 
       {loading ? (

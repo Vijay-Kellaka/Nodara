@@ -208,29 +208,56 @@ export default function SettingsPage() {
       </SectionCard>
 
       <SectionCard
-        title="Backend Scope & Honest Disclosures"
-        description="Features not implemented in the FastAPI backend are intentionally not fabricated in the UI."
+        title="Documentation"
+        description="Technical limits, analytical methodology, and platform scope disclosures."
       >
-        <ul className="space-y-2 text-xs leading-relaxed text-text-secondary">
-          <li>
-            • <strong className="font-medium text-text">Indicators-only risk engine:</strong>{" "}
-            Ruleset <span className="font-mono">m4-indicators-1.0.0</span> returns 7 deterministic
-            signals. Composite <span className="font-mono">score</span>,{" "}
-            <span className="font-mono">risk_level</span>, and per-indicator{" "}
-            <span className="font-mono">severity</span> are strictly{" "}
-            <span className="font-mono">null</span>.
-          </li>
-          <li>
-            • <strong className="font-medium text-text">Standalone block &amp; tx routes:</strong>{" "}
-            No <span className="font-mono">/blocks/{`{id}`}</span> or{" "}
-            <span className="font-mono">/transactions/{`{hash}`}</span> API endpoints exist yet;
-            transfer and evidence records can be inspected inline or opened on BaseScan.
-          </li>
-          <li>
-            • <strong className="font-medium text-text">Server-side credentials:</strong> RPC,
-            Alchemy, cursor-signing, and Gemini API keys remain exclusively on the backend.
-          </li>
-        </ul>
+        <div className="space-y-4 text-xs leading-relaxed text-text-secondary">
+          <div>
+            <h3 className="font-medium text-text">Analysis Bounds &amp; Pagination</h3>
+            <ul className="mt-1.5 space-y-1">
+              <li>
+                • Default wallet activity and risk evaluations analyze a bounded window of recent
+                indexed transfers (250 transfers by default, configurable up to 1,000 server-side)
+                to keep response times predictable on high-volume contracts.
+              </li>
+              <li>
+                • Transfer history uses stateless HMAC-SHA256 signed, zlib-compressed continuation
+                cursors with strict block-level ordering and deduplication.
+              </li>
+            </ul>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <h3 className="font-medium text-text">Risk Indicators Methodology</h3>
+            <p className="mt-1">
+              Ruleset <span className="font-mono text-text">m4-indicators-1.0.0</span> evaluates 7
+              deterministic, evidence-backed signals. Indicators are analytical observations, not
+              proof of malicious activity. Composite risk scores, risk levels, and per-indicator
+              severities are intentionally <span className="font-mono text-text">null</span> in
+              indicators-only mode.
+            </p>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <h3 className="font-medium text-text">AI Grounding &amp; Privacy</h3>
+            <ul className="mt-1.5 space-y-1">
+              <li>
+                • AI summaries and Q&amp;A responses are restricted to persisted investigation
+                evidence and undergo citation verification to separate observed facts from
+                interpretation.
+              </li>
+              <li>
+                • Standalone <span className="font-mono text-text">/blocks/{"{id}"}</span> and{" "}
+                <span className="font-mono text-text">/transactions/{"{hash}"}</span> endpoints
+                are not exposed; transfer and evidence records are inspected inline or via BaseScan.
+              </li>
+              <li>
+                • RPC, Alchemy, cursor-signing, and Gemini API credentials remain exclusively on
+                the backend.
+              </li>
+            </ul>
+          </div>
+        </div>
       </SectionCard>
     </div>
   );

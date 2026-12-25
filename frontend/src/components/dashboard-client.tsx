@@ -4,6 +4,7 @@ import { ArrowRight, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { ChainFlowVisual } from "@/components/chain-flow-visual";
 import { GlobalSearch } from "@/components/global-search";
 import {
   LOADING_MESSAGES,
@@ -12,6 +13,7 @@ import {
 } from "@/components/loading-indicator";
 import {
   Badge,
+  CollapsibleSection,
   CopyButton,
   EmptyState,
   ErrorBanner,
@@ -201,6 +203,11 @@ export function DashboardClient() {
           />
         )}
 
+        <ChainFlowVisual
+          latestBlock={network.data?.latest_block ?? null}
+          connected={Boolean(network.data?.chain_id_valid)}
+        />
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MetricTile
             label="RPC Status"
@@ -296,22 +303,21 @@ export function DashboardClient() {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <SectionCard
-            title="Recent Investigations"
-            description="Persisted Base Mainnet wallet investigations stored in the backend repository."
-            noPadding
-            actions={
-              <Link
-                href="/investigations"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary hover:bg-surface-subtle hover:text-text"
-              >
-                View all
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-            }
-          >
+      <div className="space-y-6">
+        <SectionCard
+          title="Recent Investigations"
+          description="Persisted Base Mainnet wallet investigations stored in the backend repository."
+          noPadding
+          actions={
+            <Link
+              href="/investigations"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-secondary hover:bg-surface-subtle hover:text-text"
+            >
+              View all
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          }
+        >
             {investigations.loading ? (
               <div className="space-y-3 p-5">
                 <SkeletonBlock className="h-8 w-full" />
@@ -394,73 +400,71 @@ export function DashboardClient() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </SectionCard>
-        </div>
+          )}
+        </SectionCard>
 
-        <div className="space-y-4">
-          <SectionCard
-            title="Supported Intelligence Modules"
-            description="Scope strictly reflects active FastAPI endpoints."
-          >
-            <ul className="space-y-3 text-xs">
-              <li className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
-                <div>
-                  <div className="font-medium text-text">Wallet Overview</div>
-                  <div className="text-text-muted">
-                    EIP-55 checksum normalization &amp; exact ETH balance
-                  </div>
+        <CollapsibleSection
+          title="Platform capabilities & API scope"
+          description="Details on active Base Mainnet FastAPI endpoints and current limitations."
+          meta="6 modules"
+        >
+          <ul className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text">Wallet Overview</div>
+                <div className="mt-0.5 text-text-muted">
+                  EIP-55 checksum normalization &amp; exact ETH balance
                 </div>
-                <Badge tone="ok">Live</Badge>
-              </li>
-              <li className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
-                <div>
-                  <div className="font-medium text-text">Transfer History</div>
-                  <div className="text-text-muted">
-                    Paginated cursor history (ETH, internal, ERC-20/721/1155)
-                  </div>
+              </div>
+              <Badge tone="ok">Live</Badge>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text">Transfer History</div>
+                <div className="mt-0.5 text-text-muted">
+                  Paginated cursor history (ETH, internal, ERC-20/721/1155)
                 </div>
-                <Badge tone="ok">Live</Badge>
-              </li>
-              <li className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
-                <div>
-                  <div className="font-medium text-text">Activity Intelligence</div>
-                  <div className="text-text-muted">
-                    Per-asset flows, NFT counts, daily timeline &amp; coverage
-                  </div>
+              </div>
+              <Badge tone="ok">Live</Badge>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text">Activity Intelligence</div>
+                <div className="mt-0.5 text-text-muted">
+                  Per-asset flows, NFT counts, daily timeline &amp; coverage
                 </div>
-                <Badge tone="ok">Live</Badge>
-              </li>
-              <li className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
-                <div>
-                  <div className="font-medium text-text">Risk Indicators</div>
-                  <div className="text-text-muted">
-                    7 deterministic rules (<span className="font-mono">indicators_only</span>)
-                  </div>
+              </div>
+              <Badge tone="ok">Live</Badge>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text">Risk Indicators</div>
+                <div className="mt-0.5 text-text-muted">
+                  7 deterministic rules (<span className="font-mono">indicators_only</span>)
                 </div>
-                <Badge tone="neutral">M4 Mode</Badge>
-              </li>
-              <li className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
-                <div>
-                  <div className="font-medium text-text">Investigations &amp; Grounded AI</div>
-                  <div className="text-text-muted">
-                    Persistent findings, citation-checked summary &amp; Q&amp;A
-                  </div>
+              </div>
+              <Badge tone="neutral">M4 Mode</Badge>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text">Investigations &amp; Grounded AI</div>
+                <div className="mt-0.5 text-text-muted">
+                  Persistent findings, citation-checked summary &amp; Q&amp;A
                 </div>
-                <Badge tone="ok">Live</Badge>
-              </li>
-              <li className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-medium text-text-secondary">Standalone Block / Tx API</div>
-                  <div className="text-text-muted">
-                    Not exposed by current backend; external BaseScan links used
-                  </div>
+              </div>
+              <Badge tone="ok">Live</Badge>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/40 p-3">
+              <div>
+                <div className="font-medium text-text-secondary">Standalone Block / Tx API</div>
+                <div className="mt-0.5 text-text-muted">
+                  Not exposed by backend; BaseScan links provided
                 </div>
-                <Badge tone="neutral">N/A</Badge>
-              </li>
-            </ul>
-          </SectionCard>
-        </div>
+              </div>
+              <Badge tone="neutral">N/A</Badge>
+            </li>
+          </ul>
+        </CollapsibleSection>
       </div>
     </div>
   );

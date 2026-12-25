@@ -93,7 +93,7 @@ export function GlobalSearch({
     <div className="relative w-full">
       <form onSubmit={handleSubmit} role="search" aria-label="Global blockchain search">
         <div
-          className={`flex items-center gap-2 rounded-md border border-border bg-surface transition-colors focus-within:border-border-strong ${
+          className={`flex items-center gap-2 rounded-md border border-border bg-surface shadow-[var(--shadow-xs)] transition-all focus-within:border-border-strong focus-within:shadow-[var(--shadow-sm)] ${
             size === "large" ? "h-12 px-3.5" : "h-9 px-2.5"
           }`}
         >
@@ -157,7 +157,7 @@ export function GlobalSearch({
       {feedback && (
         <div
           role="status"
-          className="absolute left-0 right-0 z-30 mt-1.5 rounded-md border border-border-strong bg-surface p-3 text-xs shadow-sm"
+          className="absolute left-0 right-0 z-30 mt-1.5 rounded-lg border border-border-strong bg-[var(--glass-bg)] p-3.5 text-xs shadow-[var(--shadow-float)] backdrop-blur-md"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1.5">

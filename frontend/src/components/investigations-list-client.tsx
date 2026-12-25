@@ -458,7 +458,6 @@ export function InvestigationsListClient() {
                     <th className="px-4 py-2.5">Wallet</th>
                     <th className="px-4 py-2.5">Status</th>
                     <th className="px-4 py-2.5 text-right">Findings</th>
-                    <th className="px-4 py-2.5 text-right">AI Calls</th>
                     <th className="px-5 py-2.5 text-right">Created</th>
                   </tr>
                 </thead>
@@ -495,9 +494,6 @@ export function InvestigationsListClient() {
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-text-secondary">
                         {item.finding_count}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-text-secondary">
-                        {item.ai_requests_used}
                       </td>
                       <td className="px-5 py-3 text-right font-mono text-[11px] whitespace-nowrap text-text-muted">
                         {formatUtcTimestamp(item.created_at)}

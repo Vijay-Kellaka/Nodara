@@ -11,6 +11,7 @@ import {
 } from "@/components/loading-indicator";
 import {
   Badge,
+  CollapsibleSection,
   CopyButton,
   EmptyState,
   ErrorBanner,
@@ -283,7 +284,7 @@ export function WalletWorkspace({ address }: { address: string }) {
                 activity
                   ? activity.coverage.is_complete
                     ? "Complete range"
-                    : `Bounded (${activity.coverage.max_transfers_limit} cap)`
+                    : "Most recent activity"
                   : "Activity summary"
               }
             />
@@ -341,7 +342,7 @@ export function WalletWorkspace({ address }: { address: string }) {
 
       {/* Tab Content */}
       {tab === "overview" && (
-        <div className="space-y-6">
+        <div className="space-y-6 nodara-enter">
           {activityLoading ? (
             <PanelLoadingState messages={LOADING_MESSAGES.activity} rows={5} />
           ) : activityError ? (
@@ -352,25 +353,14 @@ export function WalletWorkspace({ address }: { address: string }) {
             />
           ) : activity ? (
             <>
-              {/* Coverage Disclosure */}
-              {(!activity.coverage.is_complete ||
-                activity.coverage.limitations.length > 0) && (
+              {/* Only surface coverage notes when data has missing fields (not routine cap limits) */}
+              {activity.coverage.unidentified_asset_transfers > 0 && (
                 <div className="flex items-start gap-2.5 rounded-lg border border-warn-border bg-warn-bg px-4 py-3 text-xs text-warn-fg">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <div className="space-y-1">
-                    <div className="font-medium">
-                      {activity.coverage.is_truncated
-                        ? `Partial dataset: analyzed ${formatNumber(activity.coverage.transfers_analyzed)} transfers (cap ${formatNumber(activity.coverage.max_transfers_limit)} reached).`
-                        : "Analytical coverage disclosures"}
-                    </div>
-                    {activity.coverage.limitations.length > 0 && (
-                      <ul className="space-y-0.5 opacity-90">
-                        {activity.coverage.limitations.map((lim, i) => (
-                          <li key={i}>• {lim}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  <p>
+                    {formatNumber(activity.coverage.unidentified_asset_transfers)} transfer(s)
+                    lacked verified contract metadata and were excluded from fungible totals.
+                  </p>
                 </div>
               )}
 
@@ -489,9 +479,10 @@ export function WalletWorkspace({ address }: { address: string }) {
               </SectionCard>
 
               {activity.nft_activity.length > 0 && (
-                <SectionCard
+                <CollapsibleSection
                   title={`NFT Activity (${activity.nft_activity.length} collections)`}
-                  description="Separated from fungible monetary totals."
+                  description="ERC-721 and ERC-1155 transfers, separated from fungible monetary totals."
+                  meta="Show details"
                   noPadding
                 >
                   <div className="overflow-x-auto">
@@ -538,7 +529,7 @@ export function WalletWorkspace({ address }: { address: string }) {
                       </tbody>
                     </table>
                   </div>
-                </SectionCard>
+                </CollapsibleSection>
               )}
             </>
           ) : null}

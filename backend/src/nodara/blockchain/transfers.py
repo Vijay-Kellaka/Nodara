@@ -1208,9 +1208,29 @@ class WalletTransferService:
                 else:
                     fetch_in = (not in_exhausted) and (not in_resolved)
                     fetch_out = (not out_exhausted) and (not out_resolved)
-                    active_streams = int(fetch_in) + int(fetch_out)
                     carry_headroom = _MAX_CARRY_OVER_ITEMS - (len(buffer) - limit)
-                    if active_streams > 0 and carry_headroom > 0:
+                    if carry_headroom <= 0:
+                        # Cannot buffer additional carry-over items without exceeding
+                        # _MAX_CARRY_OVER_ITEMS; stop fetching and fail explicitly if
+                        # the frontier remains unresolved.
+                        break
+                    # When both streams are unresolved, advance the one further ahead
+                    # so we don't overshoot carry-over headroom with both streams at once.
+                    if (
+                        fetch_in
+                        and fetch_out
+                        and in_frontier_block is not None
+                        and out_frontier_block is not None
+                        and in_frontier_block != out_frontier_block
+                    ):
+                        if order_filter == SortOrder.DESC:
+                            fetch_in = in_frontier_block > out_frontier_block
+                            fetch_out = out_frontier_block > in_frontier_block
+                        else:
+                            fetch_in = in_frontier_block < out_frontier_block
+                            fetch_out = out_frontier_block < in_frontier_block
+                    active_streams = int(fetch_in) + int(fetch_out)
+                    if active_streams > 0:
                         upstream_batch_size = max(
                             1,
                             min(
