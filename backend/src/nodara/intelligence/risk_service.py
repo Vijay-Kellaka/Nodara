@@ -7,7 +7,11 @@ from nodara.blockchain.transfers import WalletTransferService
 from nodara.core.config import Settings
 from nodara.core.logging import get_logger
 from nodara.intelligence.activity import compute_wallet_activity
-from nodara.intelligence.fetcher import build_analysis_coverage, fetch_bounded_transfers
+from nodara.intelligence.fetcher import (
+    BoundedTransferBatch,
+    build_analysis_coverage,
+    fetch_bounded_transfers,
+)
 from nodara.intelligence.risk.config import RiskRulesetConfig
 from nodara.intelligence.risk.engine import evaluate_wallet_risk
 from nodara.schemas.risk import RiskQueryEcho, WalletRiskAssessmentResponse
@@ -41,9 +45,10 @@ class WalletRiskService:
         order: SortOrder = SortOrder.DESC,
         max_transfers: int | None = None,
         exclude_zero_value: bool = True,
+        batch: BoundedTransferBatch | None = None,
     ) -> WalletRiskAssessmentResponse:
         """Analyze bounded transfer history and return indicators-only risk assessment."""
-        batch = await fetch_bounded_transfers(
+        resolved_batch = batch or await fetch_bounded_transfers(
             transfer_service=self._transfer_service,
             settings=self._settings,
             address=address,
@@ -55,6 +60,7 @@ class WalletRiskService:
             max_transfers=max_transfers,
             exclude_zero_value=exclude_zero_value,
         )
+        batch = resolved_batch
 
         activity = compute_wallet_activity(batch.transfers)
         coverage = build_analysis_coverage(

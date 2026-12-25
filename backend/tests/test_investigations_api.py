@@ -200,3 +200,47 @@ def test_investigation_error_cases_and_missing_gemini_credentials() -> None:
             json={"question": "   "},
         )
         assert blank_question.status_code == 400
+
+
+def test_create_investigation_reuses_single_transfer_batch() -> None:
+    """Investigation creation fetches bounded transfers once for both activity and risk."""
+
+    class CountingIndexed(FakeIndexed):
+        def __init__(self) -> None:
+            self.call_count = 0
+
+        async def get_asset_transfers(self, query: AssetTransferQuery) -> RawAssetTransferPage:
+            self.call_count += 1
+            return await super().get_asset_transfers(query)
+
+    counting = CountingIndexed()
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_path=":memory:",
+        alchemy_api_key="test-alchemy-key",
+        transfer_cursor_secret="test-secret-key",
+        ai_max_requests_per_investigation=2,
+    )
+    app = create_app(
+        settings=settings,
+        rpc_provider=FakeRPC(),
+        indexed_provider=counting,
+        ai_provider=FakeAI(),
+        investigation_repo=SQLiteInvestigationRepository(":memory:"),
+    )
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/investigations",
+            json={"wallet_address": LOWERCASE_ADDR},
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["status"] == "completed"
+        assert body["activity_summary"] is not None
+        assert body["risk_assessment"] is not None
+        assert len(body["findings"]) == 7
+        # 1 incoming + 1 outgoing call for a single bounded batch (not 4 calls).
+        assert counting.call_count == 2

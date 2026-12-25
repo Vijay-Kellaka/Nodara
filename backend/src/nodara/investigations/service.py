@@ -117,6 +117,18 @@ class InvestigationService:
 
         try:
             overview = await self._wallet_service.get_wallet_overview(checksum_address)
+            # Fetch bounded transfers once so activity, risk, coverage, and findings share
+            # the exact same on-chain snapshot and stay well within proxy timeouts.
+            batch = await self._activity_service.fetch_transfer_batch(
+                address=checksum_address,
+                direction=request.direction,
+                categories=request.categories,
+                from_block=request.from_block,
+                to_block=request.to_block,
+                order=request.order,
+                max_transfers=request.max_transfers,
+                exclude_zero_value=request.exclude_zero_value,
+            )
             activity = await self._activity_service.get_wallet_activity_summary(
                 address=checksum_address,
                 direction=request.direction,
@@ -126,6 +138,7 @@ class InvestigationService:
                 order=request.order,
                 max_transfers=request.max_transfers,
                 exclude_zero_value=request.exclude_zero_value,
+                batch=batch,
             )
             risk = await self._risk_service.get_wallet_risk_assessment(
                 address=checksum_address,
@@ -136,6 +149,7 @@ class InvestigationService:
                 order=request.order,
                 max_transfers=request.max_transfers,
                 exclude_zero_value=request.exclude_zero_value,
+                batch=batch,
             )
         except Exception:
             self._repo.update_investigation(

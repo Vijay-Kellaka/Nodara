@@ -1462,3 +1462,193 @@ async def test_transfer_service_requires_secret_whenever_next_cursor_is_issued()
             direction=TransferDirectionFilter.BOTH,
             limit=1,
         )
+
+
+@pytest.mark.anyio
+async def test_bidirectional_pagination_prevents_carry_over_overflow_on_divergent_streams() -> None:
+    """Regression test: high-volume divergent streams (like Base WETH) must stay within bounds.
+
+    Previously, fetching both streams with a fixed batch size of 12 while len(buffer) < limit
+    pulled stale far-behind items from the slower stream and overshot remaining items needed,
+    causing carry_over to exceed _MAX_CARRY_OVER_ITEMS (24) with TRANSFER_ORDERING_UNRESOLVED.
+    """
+
+    class SlicingStreamProvider(IndexedTransferProvider):
+        def __init__(
+            self,
+            *,
+            incoming: list[dict[str, Any]],
+            outgoing: list[dict[str, Any]],
+        ) -> None:
+            self._incoming = incoming
+            self._outgoing = outgoing
+
+        @property
+        def provider_name(self) -> str:
+            return "slicing-stream-provider"
+
+        async def get_asset_transfers(self, query: AssetTransferQuery) -> RawAssetTransferPage:
+            source = self._incoming if query.to_address is not None else self._outgoing
+            start = int(query.page_key) if query.page_key is not None else 0
+            end = start + query.max_count
+            chunk = source[start:end]
+            next_key = str(end) if end < len(source) else None
+            return RawAssetTransferPage(transfers=chunk, page_key=next_key)
+
+    weth_like = "0x4200000000000000000000000000000000000006"
+    # Dense incoming stream: 1 transfer every 2 blocks descending from 74_293_204
+    incoming = [
+        _make_raw_tx(
+            tx_hash=f"0x{i:064x}",
+            block_num=74_293_204 - i * 2,
+            from_addr=COUNTERPARTY,
+            to_addr=weth_like,
+            unique_id=f"in-{i}",
+        )
+        for i in range(1, 81)
+    ]
+    # Sparser outgoing stream: 1 transfer every 6 blocks descending from 74_293_203
+    outgoing = [
+        _make_raw_tx(
+            tx_hash=f"0x{(10_000 + i):064x}",
+            block_num=74_293_203 - i * 6,
+            from_addr=weth_like,
+            to_addr=COUNTERPARTY,
+            unique_id=f"out-{i}",
+        )
+        for i in range(1, 61)
+    ]
+
+    settings = Settings(_env_file=None, transfer_cursor_secret="weth-regression-secret")
+    service = WalletTransferService(
+        provider=SlicingStreamProvider(incoming=incoming, outgoing=outgoing),
+        settings=settings,
+    )
+
+    # Walk two consecutive pages of limit=50 without hitting TRANSFER_ORDERING_UNRESOLVED
+    page1 = await service.get_wallet_transfers(
+        address=weth_like,
+        direction=TransferDirectionFilter.BOTH,
+        order=SortOrder.DESC,
+        limit=50,
+    )
+    assert page1.count == 50
+    assert page1.has_more is True
+    assert page1.next_cursor is not None
+    assert page1.next_cursor.startswith("v2.")
+    assert len(page1.next_cursor) < 8_192
+
+    page2 = await service.get_wallet_transfers(
+        address=weth_like,
+        direction=TransferDirectionFilter.BOTH,
+        order=SortOrder.DESC,
+        limit=50,
+        cursor=page1.next_cursor,
+    )
+    assert page2.count == 50
+    assert page2.has_more is True
+
+    combined = [*page1.transfers, *page2.transfers]
+    assert len({t.unique_id for t in combined}) == 100
+    assert [t.block_number for t in combined] == sorted(
+        [t.block_number for t in combined], reverse=True
+    )
+
+
+def test_cursor_codec_v2_compresses_full_carry_over_and_keeps_v1_compat() -> None:
+    """v2 cursors compress 24 carry-over items well under HTTP 431 header limits."""
+    secret = "v2-compression-test-secret"
+    codec = TransferCursorCodec(secret=secret)
+    weth_like = "0x4200000000000000000000000000000000000006"
+
+    carry_over = [
+        normalize_raw_transfer(
+            _make_raw_tx(
+                tx_hash=f"0x{i:064x}",
+                block_num=74_293_200 - i,
+                from_addr=COUNTERPARTY,
+                to_addr=weth_like,
+                category="erc20",
+                raw_value_hex=hex(10**18 + i * 12345),
+                raw_decimal_hex="0x12",
+                asset="WETH",
+                token_addr=weth_like,
+                unique_id=f"0x{i:064x}:log:{i}",
+            ),
+            wallet_address=weth_like,
+        )
+        for i in range(1, 25)
+    ]
+
+    v2_cursor = codec.encode(
+        network="base-mainnet",
+        chain_id=8453,
+        wallet=weth_like,
+        direction=TransferDirectionFilter.BOTH,
+        categories=list(TransferCategory),
+        order=SortOrder.DESC,
+        exclude_zero_value=True,
+        in_page_key="in-page-key-sample",
+        in_exhausted=False,
+        in_frontier_block=74_293_170,
+        out_page_key="out-page-key-sample",
+        out_exhausted=False,
+        out_frontier_block=74_293_150,
+        last_emitted_block=74_293_200,
+        boundary_ids=[f"0x{1:064x}:log:1"],
+        carry_over=carry_over,
+    )
+
+    assert v2_cursor.startswith("v2.")
+    # Well under Node.js/Next.js 16 KiB header limit and typical 8 KiB proxy URL limits
+    assert len(v2_cursor) < 8_192
+
+    decoded = codec.decode_and_verify(
+        v2_cursor,
+        network="base-mainnet",
+        chain_id=8453,
+        wallet=weth_like,
+        direction=TransferDirectionFilter.BOTH,
+        categories=list(TransferCategory),
+        order=SortOrder.DESC,
+        exclude_zero_value=True,
+    )
+    assert len(decoded.carry_over) == 24
+    assert decoded.carry_over[0].unique_id == carry_over[0].unique_id
+    assert decoded.carry_over[-1].unique_id == carry_over[-1].unique_id
+
+    # Cross-version label swap (v2 -> v1) must fail HMAC verification due to domain separation
+    _, payload_b64, sig_b64 = v2_cursor.split(".")
+    downgraded = f"v1.{payload_b64}.{sig_b64}"
+    with pytest.raises(InvalidCursorError):
+        codec.decode_and_verify(
+            downgraded,
+            network="base-mainnet",
+            chain_id=8453,
+            wallet=weth_like,
+            direction=TransferDirectionFilter.BOTH,
+            categories=list(TransferCategory),
+            order=SortOrder.DESC,
+            exclude_zero_value=True,
+        )
+
+    # Signed v2 cursor containing invalid zlib bytes must be rejected cleanly
+    bad_zlib_b64 = base64.urlsafe_b64encode(b"not-valid-zlib").rstrip(b"=").decode("ascii")
+    bad_zlib_sig = base64.urlsafe_b64encode(
+        hmac.new(
+            secret.encode("utf-8"),
+            b"NODARA:transfer-cursor:v2:" + bad_zlib_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+    ).rstrip(b"=").decode("ascii")
+    with pytest.raises(InvalidCursorError):
+        codec.decode_and_verify(
+            f"v2.{bad_zlib_b64}.{bad_zlib_sig}",
+            network="base-mainnet",
+            chain_id=8453,
+            wallet=weth_like,
+            direction=TransferDirectionFilter.BOTH,
+            categories=list(TransferCategory),
+            order=SortOrder.DESC,
+            exclude_zero_value=True,
+        )

@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import re
+import zlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import MAX_PREC, Decimal, InvalidOperation, localcontext
@@ -46,7 +47,10 @@ _HEX_INT_PATTERN = re.compile(r"^0x[0-9a-fA-F]+$")
 _B64_URL_NO_PAD_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 _NAMED_BLOCK_TAGS = frozenset({"latest", "earliest", "pending"})
 _CURSOR_VERSION = "v1"
+_CURSOR_VERSION_V2 = "v2"
 _DOMAIN_SEPARATOR = b"NODARA:transfer-cursor:v1:"
+_DOMAIN_SEPARATOR_V2 = b"NODARA:transfer-cursor:v2:"
+_MAX_DECOMPRESSED_CURSOR_BYTES = 65_536
 MAX_CURSOR_LENGTH = 32_768
 _MAX_CARRY_OVER_ITEMS = 24
 _MAX_BOUNDARY_IDS = 50
@@ -675,10 +679,15 @@ class TransferCursorCodec:
         return self._secret.encode("utf-8")
 
     @staticmethod
-    def _compute_signature(secret_bytes: bytes, payload_b64: str) -> str:
+    def _compute_signature(
+        secret_bytes: bytes,
+        payload_b64: str,
+        *,
+        domain_separator: bytes = _DOMAIN_SEPARATOR,
+    ) -> str:
         digest = hmac.new(
             secret_bytes,
-            _DOMAIN_SEPARATOR + payload_b64.encode("ascii"),
+            domain_separator + payload_b64.encode("ascii"),
             hashlib.sha256,
         ).digest()
         return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -760,9 +769,14 @@ class TransferCursorCodec:
             separators=(",", ":"),
             ensure_ascii=False,
         ).encode("utf-8")
-        payload_b64 = base64.urlsafe_b64encode(canonical_json).rstrip(b"=").decode("ascii")
-        sig_b64 = self._compute_signature(secret_bytes, payload_b64)
-        token = f"{_CURSOR_VERSION}.{payload_b64}.{sig_b64}"
+        compressed_payload = zlib.compress(canonical_json, level=9)
+        payload_b64 = base64.urlsafe_b64encode(compressed_payload).rstrip(b"=").decode("ascii")
+        sig_b64 = self._compute_signature(
+            secret_bytes,
+            payload_b64,
+            domain_separator=_DOMAIN_SEPARATOR_V2,
+        )
+        token = f"{_CURSOR_VERSION_V2}.{payload_b64}.{sig_b64}"
         if len(token) > self._max_length:
             raise TransferOrderingResolutionError(
                 "Generated pagination cursor exceeded maximum continuation size."
@@ -792,14 +806,26 @@ class TransferCursorCodec:
         secret_bytes = self._require_secret()
 
         parts = cursor.split(".")
-        if len(parts) != 3 or parts[0] != _CURSOR_VERSION or not parts[1] or not parts[2]:
+        if (
+            len(parts) != 3
+            or parts[0] not in {_CURSOR_VERSION, _CURSOR_VERSION_V2}
+            or not parts[1]
+            or not parts[2]
+        ):
             raise InvalidCursorError("Malformed pagination cursor structure.")
 
-        _, payload_b64, actual_sig = parts
+        cursor_version, payload_b64, actual_sig = parts
         if not _B64_URL_NO_PAD_PATTERN.fullmatch(actual_sig):
             raise InvalidCursorError("Invalid pagination cursor signature.")
 
-        expected_sig = self._compute_signature(secret_bytes, payload_b64)
+        domain_separator = (
+            _DOMAIN_SEPARATOR_V2 if cursor_version == _CURSOR_VERSION_V2 else _DOMAIN_SEPARATOR
+        )
+        expected_sig = self._compute_signature(
+            secret_bytes,
+            payload_b64,
+            domain_separator=domain_separator,
+        )
 
         try:
             actual_sig_bytes = actual_sig.encode("ascii")
@@ -807,11 +833,33 @@ class TransferCursorCodec:
         except UnicodeEncodeError as exc:
             raise InvalidCursorError("Invalid pagination cursor signature.") from exc
 
-        # Constant-time signature verification BEFORE trusting or parsing payload
+        # Constant-time signature verification BEFORE trusting, decompressing, or parsing payload
         if not hmac.compare_digest(actual_sig_bytes, expected_sig_bytes):
             raise InvalidCursorError("Invalid pagination cursor signature.")
 
-        raw_bytes = self._urlsafe_b64decode_no_pad(payload_b64)
+        decoded_bytes = self._urlsafe_b64decode_no_pad(payload_b64)
+        if cursor_version == _CURSOR_VERSION_V2:
+            try:
+                decompressor = zlib.decompressobj()
+                raw_bytes = decompressor.decompress(
+                    decoded_bytes,
+                    _MAX_DECOMPRESSED_CURSOR_BYTES + 1,
+                )
+                if (
+                    not decompressor.eof
+                    or decompressor.unconsumed_tail
+                    or len(raw_bytes) > _MAX_DECOMPRESSED_CURSOR_BYTES
+                ):
+                    raise InvalidCursorError(
+                        "Decompressed pagination cursor exceeded safe bounds."
+                    )
+            except InvalidCursorError:
+                raise
+            except zlib.error as exc:
+                raise InvalidCursorError("Malformed compressed pagination cursor.") from exc
+        else:
+            raw_bytes = decoded_bytes
+
         try:
             raw_obj = json.loads(raw_bytes.decode("utf-8"))
         except Exception as exc:
@@ -1121,13 +1169,57 @@ class WalletTransferService:
                 break
 
             fetch_rounds += 1
-            upstream_batch_size = (
-                limit
-                if single_stream
-                else min(max(limit, 10), _MAX_BIDIRECTIONAL_STREAM_BATCH)
-            )
-            fetch_in = (not in_exhausted) and (len(buffer) < limit or not in_resolved)
-            fetch_out = (not out_exhausted) and (len(buffer) < limit or not out_resolved)
+            if single_stream:
+                fetch_in = not in_exhausted
+                fetch_out = not out_exhausted
+                upstream_batch_size = limit
+            else:
+                if len(buffer) < limit:
+                    if (
+                        not in_exhausted
+                        and not out_exhausted
+                        and in_frontier_block is not None
+                        and out_frontier_block is not None
+                        and in_frontier_block != out_frontier_block
+                    ):
+                        # Only advance the stream whose frontier is further ahead so a
+                        # slower/sparser opposite stream does not accumulate stale items
+                        # into the carry-over buffer.
+                        if order_filter == SortOrder.DESC:
+                            fetch_in = in_frontier_block > out_frontier_block
+                            fetch_out = out_frontier_block > in_frontier_block
+                        else:
+                            fetch_in = in_frontier_block < out_frontier_block
+                            fetch_out = out_frontier_block < in_frontier_block
+                    else:
+                        fetch_in = not in_exhausted
+                        fetch_out = not out_exhausted
+                    remaining_needed = limit - len(buffer)
+                    active_streams = int(fetch_in) + int(fetch_out)
+                    per_stream_target = (
+                        (remaining_needed + active_streams - 1) // active_streams
+                        if active_streams > 0
+                        else 1
+                    )
+                    upstream_batch_size = max(
+                        1,
+                        min(_MAX_BIDIRECTIONAL_STREAM_BATCH, per_stream_target),
+                    )
+                else:
+                    fetch_in = (not in_exhausted) and (not in_resolved)
+                    fetch_out = (not out_exhausted) and (not out_resolved)
+                    active_streams = int(fetch_in) + int(fetch_out)
+                    carry_headroom = _MAX_CARRY_OVER_ITEMS - (len(buffer) - limit)
+                    if active_streams > 0 and carry_headroom > 0:
+                        upstream_batch_size = max(
+                            1,
+                            min(
+                                _MAX_BIDIRECTIONAL_STREAM_BATCH,
+                                carry_headroom // active_streams,
+                            ),
+                        )
+                    else:
+                        upstream_batch_size = 1
 
             if fetch_in:
                 in_page = await self._provider.get_asset_transfers(
